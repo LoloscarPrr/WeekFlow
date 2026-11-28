@@ -1,0 +1,11 @@
+# WF-DATA-001B — Local backup foundation
+
+Status: implementation candidate, phase B1 only; no user-facing export or restore yet. No app version bump.
+
+Format v1 is a JSON envelope with format weekflow-local-backup, version, UTC createdAt, allowlisted key/value records. Proposed extension .wfb (not registered). The raw canonical SQLite rows are captured without application-level migration/rotation or writes; normal schema initialization still applies. Missing rows and null plan tombstones are omitted. Empty snapshots are rejected. Structural checks reject malformed JSON, unsupported format/version, duplicate/unknown keys, oversized text (2 million UTF-16 code units), excessive nesting and prototype-related property names. Preview contains metadata only. This is not a semantic restore validator, checksum, encryption or proof of file authenticity.
+
+Includes local profile, planning, historical records, habits, personal preferences and confirmed plans. Excludes account/session tokens, credentials, active timers, device notification state, exact-alarm offer, onboarding and crash consent. Existing history limits remain. The proposed file contains potentially sensitive personal data and is NOT encrypted. No network calls or automatic cloud storage.
+
+Next B2: design a user-controlled file export with clear sensitivity warning and explicit location/share choice. Decide on tested platform APIs and dependency review; no raw backup in logs. B3: implement key-specific semantic validation, cross-record consistency, strict version compatibility and preview. Explicit confirmation, rollback snapshot, conflict check and atomic transaction required before any restore. Never restore credentials/consents or silently overwrite another person's data. Reconcile active sessions and notifications, invalidate stale planning caches, reload screens. Corruption recovery requires its own explicit tested path. Validate native Android file picker, permissions, cancel, bad files, process interruption and data retention before releasing UI. Consider encrypted backups separately before commercial readiness.
+
+Tests: roundtrip, excluded keys, limits, malformed inputs and read-only service using mock reader. No physical or native file test claimed. No changes to database schema, dependencies, signing or Architecture 360.
