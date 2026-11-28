@@ -43,7 +43,7 @@ function expectedShape(key: BackupKey, value: unknown): boolean {
   if (key === 'week-state') return Array.isArray(value.shifts) && Array.isArray(value.importantMoments);
   if (key === 'week-window-v1') return typeof value.currentMonday === 'string';
   if (key === 'habits-state') return Array.isArray(value.habits) && Array.isArray(value.completions);
-  if (key.startsWith('brain-confirmed-weekly-plan')) return typeof value.weekStart === 'string' && Array.isArray(value.slots);
+  if (key.startsWith('brain-confirmed-weekly-plan')) return value.status === 'confirmed' && typeof value.weekStart === 'string' && Array.isArray(value.slots);
   return true;
 }
 
@@ -68,7 +68,8 @@ export function parseLocalBackup(text: string): LocalBackup {
   if (typeof text !== 'string' || !text.length || text.length > BACKUP_MAX_CHARS) {
     throw new Error('Backup size invalid');
   }
-  const raw: unknown = JSON.parse(text);
+  let raw: unknown;
+  try { raw = JSON.parse(text); } catch { throw new Error('Backup JSON invalid'); }
   if (!record(raw) || !exactKeys(raw, ['format','version','createdAt','entries'])
       || raw.format !== BACKUP_FORMAT || raw.version !== BACKUP_VERSION
       || typeof raw.createdAt !== 'string' || !Number.isFinite(Date.parse(raw.createdAt))
