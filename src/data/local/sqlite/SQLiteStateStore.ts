@@ -75,13 +75,54 @@ export class SQLiteStateStore {
     }
   }
 
-  read<T>(key: string): T | null {
+  // Keep missing rows distinct from a stored JSON null, for conflict checks.
+  readRaw(key: string): string | null {
     this.ensureSchema();
     const row = this.db.getFirstSync<{ value: string }>(
       'SELECT value FROM weekflow_state WHERE key = ? LIMIT 1;',
       key,
     );
-    return row === null ? null : parseStoredValue(row.value) as T;
+    if (row === null) return null;
+    parseStoredValue(row.value);
+    return row.value;
+  }
+
+  read<T>(key: string): T | null {
+    const raw = this.readRaw(key);
+    return raw === null ? null : parseStoredValue(raw) as T;
+  }
+
+  // Compare all captured values and change all rows in a single transaction.
+  // Null raw means an absent row, not JSON null. Never bypass the JSON guard.
+  compareAndSwapRawBatch(
+    expected: ReadonlyArray<{ key: string; raw: string | null }>,
+    changes: ReadonlyArray<{ key: string; raw: string | null }>,
+  ): boolean {
+    this.ensureSchema();
+    const checks = new Set(expected.map(entry => entry.key));
+    const targets = new Set(changes.map(entry => entry.key));
+    if (checks.size !== expected.length || targets.size !== changes.length ||
+        changes.some(entry => !checks.has(entry.key))) throw new LocalDataIntegrityError();
+    for (const entry of changes) if (entry.raw !== null) parseStoredValue(entry.raw);
+    let applied = false;
+    this.db.withTransactionSync(() => {
+      if (expected.some(entry => this.readRaw(entry.key) !== entry.raw)) return;
+      const now = new Date().toISOString();
+      for (const entry of changes) {
+        if (entry.raw === null) {
+          this.db.runSync('DELETE FROM weekflow_state WHERE key = ?;', entry.key);
+        } else {
+          this.db.runSync(
+            `INSERT INTO weekflow_state (key, value, updated_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;`,
+            entry.key, entry.raw, now,
+          );
+        }
+      }
+      applied = true;
+    });
+    return applied;
   }
 
   // Validate the existing row inside the same transaction as the mutation,
