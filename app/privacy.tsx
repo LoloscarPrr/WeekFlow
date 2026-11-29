@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { router } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Alert,
+  Platform,
   Linking,
   Pressable,
   ScrollView,
@@ -11,6 +12,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { exportAndroidBackup } from '@/src/data/backup/exportBackup';
 import { Brand } from '@/src/components/Brand';
 import {
   crashReportingConsentEnabled,
@@ -27,6 +29,39 @@ export default function PrivacyScreen() {
   const [reportingEnabled, setReportingEnabled] = useState(crashReportingConsentEnabled);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  const backupLock = useRef(false);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupFeedback, setBackupFeedback] = useState<string | null>(null);
+  const backupSupported = Platform.OS === 'android' && Number(Platform.Version) >= 30;
+
+  async function saveBackup() {
+    if (backupLock.current) return;
+    backupLock.current = true;
+    setBackupBusy(true);
+    setBackupFeedback(null);
+    try {
+      const result = await exportAndroidBackup();
+      setBackupFeedback(result.status === 'saved'
+        ? 'Respaldo guardado y verificado. Conserva el archivo en un lugar seguro.'
+        : result.status === 'cancelled' ? 'Exportación cancelada. Tus datos no cambiaron.'
+        : result.status === 'partial' ? 'No se pudo verificar ni retirar el archivo incompleto. Elimínalo desde el gestor de archivos.'
+        : result.status === 'unavailable' ? 'Exportación disponible en Android 11 o superior.'
+        : 'No se pudo completar el respaldo. Tus datos locales no cambiaron.');
+    } catch {
+      setBackupFeedback('No se pudo completar el respaldo.');
+    } finally {
+      backupLock.current = false;
+      setBackupBusy(false);
+    }
+  }
+
+  function confirmBackup() {
+    if (backupLock.current || !backupSupported) return;
+    Alert.alert('Guardar respaldo sin cifrar',
+      'El archivo contiene datos personales legibles. Elige una carpeta privada. Si seleccionas un proveedor de nube, este puede sincronizarlo. WeekFlow no podrá restaurar este archivo todavía.',
+      [{ text: 'Cancelar', style: 'cancel' }, { text: 'Elegir carpeta', onPress: () => { void saveBackup(); } }]);
+  }
 
   async function changeCrashReporting(enabled: boolean) {
     if (saving) return;
@@ -76,6 +111,22 @@ export default function PrivacyScreen() {
           title="Guardado local"
           body="Jornadas, comidas, movimiento, descanso y preferencias se guardan en la base local de la app. Las imágenes que eliges para importar tu horario o revisar ingredientes se procesan localmente; WeekFlow no las envía a sus servidores ni guarda la foto de tu despensa."
         />
+
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Respaldo y restauración</Text>
+          <Text style={styles.cardBody}>
+            Guarda una copia de tus horarios, hábitos, preferencias e historiales disponibles.
+            No incluye tu sesión ni permisos. El archivo no está cifrado.
+          </Text>
+          <Pressable accessibilityRole="button" accessibilityState={{ disabled: backupBusy || !backupSupported, busy: backupBusy }}
+            disabled={backupBusy || !backupSupported} style={[styles.backupButton, (backupBusy || !backupSupported) && { opacity: 0.5 }]}
+            onPress={confirmBackup}>
+            <Text style={styles.policyTitle}>{backupBusy ? 'Guardando respaldo…' : 'Guardar respaldo'}</Text>
+          </Pressable>
+          <Text style={styles.cardBody}>Restaurar respaldo: aún no disponible.</Text>
+          {!backupSupported ? <Text style={styles.cardBody}>Disponible en Android 11 o superior.</Text> : null}
+          {backupFeedback ? <Text accessibilityLiveRegion="polite" style={styles.feedback}>{backupFeedback}</Text> : null}
+        </View>
 
         <PrivacyCard
           title="Cuenta opcional"
@@ -188,6 +239,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
   },
+  backupButton: { minHeight: 48, borderRadius: 14, backgroundColor: colors.surface2, borderWidth: 1, borderColor: colors.blueStrong, marginTop: 14, padding: 12, alignItems: 'center', justifyContent: 'center' },
   policyCopy: { flex: 1 },
   policyTitle: { color: colors.text, fontWeight: '900', fontSize: 15 },
   policyMeta: { color: colors.muted, fontSize: 12, marginTop: 4 },
