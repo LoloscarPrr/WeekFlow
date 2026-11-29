@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { exportAndroidBackup } from '@/src/data/backup/exportBackup';
+import { reviewAndroidBackup } from '@/src/data/backup/reviewBackup';
 import { Brand } from '@/src/components/Brand';
 import {
   crashReportingConsentEnabled,
@@ -32,6 +33,8 @@ export default function PrivacyScreen() {
 
   const backupLock = useRef(false);
   const [backupBusy, setBackupBusy] = useState(false);
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewSummary, setReviewSummary] = useState<{ createdAt: string; recordCount: number; version: number } | null>(null);
   const [backupFeedback, setBackupFeedback] = useState<string | null>(null);
   const backupSupported = Platform.OS === 'android' && Number(Platform.Version) >= 30;
 
@@ -40,6 +43,7 @@ export default function PrivacyScreen() {
     backupLock.current = true;
     setBackupBusy(true);
     setBackupFeedback(null);
+    setReviewSummary(null);
     try {
       const result = await exportAndroidBackup();
       setBackupFeedback(result.status === 'saved'
@@ -52,6 +56,35 @@ export default function PrivacyScreen() {
       setBackupFeedback('No se pudo completar el respaldo.');
     } finally {
       backupLock.current = false;
+      setBackupBusy(false);
+    }
+  }
+
+  async function reviewBackup() {
+    if (backupLock.current || !backupSupported) return;
+    backupLock.current = true;
+    setBackupBusy(true);
+    setReviewBusy(true);
+    setBackupFeedback(null);
+    setReviewSummary(null);
+    try {
+      const result = await reviewAndroidBackup();
+      if (result.status === 'preview') {
+        const { createdAt, recordCount, version } = result.preview;
+        setReviewSummary({ createdAt, recordCount, version });
+        setBackupFeedback('Formato reconocido. Aún falta validar cada registro para permitir la restauración.');
+      } else {
+        setBackupFeedback(result.status === 'cancelled' ? 'Revisión cancelada.'
+          : result.status === 'too-large' ? 'No se pudo comprobar un tamaño de archivo compatible.'
+          : result.status === 'invalid' ? 'El archivo no tiene un formato de respaldo compatible.'
+          : result.status === 'cleanup-failed' ? 'No se pudo limpiar la copia temporal privada. No se restauraron datos.'
+          : 'No se pudo revisar el archivo. Tus datos no cambiaron.');
+      }
+    } catch {
+      setBackupFeedback('No se pudo revisar el archivo.');
+    } finally {
+      backupLock.current = false;
+      setReviewBusy(false);
       setBackupBusy(false);
     }
   }
@@ -121,8 +154,21 @@ export default function PrivacyScreen() {
           <Pressable accessibilityRole="button" accessibilityState={{ disabled: backupBusy || !backupSupported, busy: backupBusy }}
             disabled={backupBusy || !backupSupported} style={[styles.backupButton, (backupBusy || !backupSupported) && { opacity: 0.5 }]}
             onPress={confirmBackup}>
-            <Text style={styles.policyTitle}>{backupBusy ? 'Guardando respaldo…' : 'Guardar respaldo'}</Text>
+            <Text style={styles.policyTitle}>{backupBusy && !reviewBusy ? 'Guardando respaldo…' : 'Guardar respaldo'}</Text>
           </Pressable>
+          <Pressable accessibilityRole="button" accessibilityState={{ disabled: backupBusy || !backupSupported, busy: reviewBusy }}
+            disabled={backupBusy || !backupSupported} style={[styles.backupButton, (backupBusy || !backupSupported) && { opacity: 0.5 }]}
+            onPress={() => { void reviewBackup(); }}>
+            <Text style={styles.policyTitle}>{reviewBusy ? 'Revisando archivo…' : 'Revisar archivo de respaldo'}</Text>
+          </Pressable>
+          {reviewSummary ? (
+            <View style={styles.reviewSummary}>
+              <Text accessibilityRole="header" style={styles.cardTitle}>Vista previa</Text>
+              <Text style={styles.cardBody}>Creado: {new Date(reviewSummary.createdAt).toLocaleString()}</Text>
+              <Text style={styles.cardBody}>Formato v{reviewSummary.version} · {reviewSummary.recordCount} grupos de registros</Text>
+              <Text style={styles.cardBody}>No se ha modificado tu información.</Text>
+            </View>
+          ) : null}
           <Text style={styles.cardBody}>Restaurar respaldo: aún no disponible.</Text>
           {!backupSupported ? <Text style={styles.cardBody}>Disponible en Android 11 o superior.</Text> : null}
           {backupFeedback ? <Text accessibilityLiveRegion="polite" style={styles.feedback}>{backupFeedback}</Text> : null}
@@ -239,6 +285,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
   },
+  reviewSummary: { marginTop: 12, padding: 12, borderRadius: 14, borderWidth: 1, borderColor: colors.line },
   backupButton: { minHeight: 48, borderRadius: 14, backgroundColor: colors.surface2, borderWidth: 1, borderColor: colors.blueStrong, marginTop: 14, padding: 12, alignItems: 'center', justifyContent: 'center' },
   policyCopy: { flex: 1 },
   policyTitle: { color: colors.text, fontWeight: '900', fontSize: 15 },
