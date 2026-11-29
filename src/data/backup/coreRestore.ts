@@ -38,12 +38,12 @@ function week(v: unknown): boolean {
   if (!record(v) || !exact(v,['shifts','importantMoments','organizedAt','source']) ||
       !Array.isArray(v.shifts) || v.shifts.length !== 7 || !Array.isArray(v.importantMoments) ||
       !(v.organizedAt === null || iso(v.organizedAt)) ||
-      !['manual','camera','library','pdf','excel','legacy'].includes(String(v.source))) return false;
+      (typeof v.source !== 'string' || !['manual','camera','library','pdf','excel','legacy'].includes(v.source))) return false;
   const days = new Set<number>();
   for (const item of v.shifts) {
     if (!record(item) || !exact(item,['day','start','end','type','breakMinutes']) ||
         typeof item.day !== 'number' || !Number.isInteger(item.day) || item.day < 0 || item.day > 6 ||
-        days.has(item.day) || !['morning','afternoon','night','off','custom'].includes(String(item.type)) ||
+        days.has(item.day) || (typeof item.type !== 'string' || !['morning','afternoon','night','off','custom'].includes(item.type)) ||
         typeof item.breakMinutes !== 'number' || !Number.isInteger(item.breakMinutes) ||
         item.breakMinutes < 0 || item.breakMinutes > 180) return false;
     if (item.type === 'off' ? (item.start !== '' || item.end !== '' || item.breakMinutes !== 0)
