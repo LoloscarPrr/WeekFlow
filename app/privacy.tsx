@@ -58,7 +58,14 @@ export default function PrivacyScreen() {
     setEligible(false);
     setReviewSummary(null);
     refreshCheckpoint();
-    return () => { active.current = false; preparedRef.current = null; };
+    return () => {
+      active.current = false;
+      preparedRef.current = null;
+      passwordPlan.current = null;
+      setPasswordTask(null);
+      setPassword('');
+      setRepeatPassword('');
+    };
   }, [refreshCheckpoint]));
   const [backupBusy, setBackupBusy] = useState(false);
   const [reviewBusy, setReviewBusy] = useState(false);
@@ -85,7 +92,7 @@ export default function PrivacyScreen() {
   }
 
   function submitPassword() {
-    if (!passwordTask || password.length < 12 || password.length > 256 ||
+    if (!active.current || backupLock.current || !passwordTask || password.length < 12 || password.length > 256 ||
       (passwordTask !== 'review' && password !== repeatPassword)) return;
     const task = passwordTask;
     const secret = password;
@@ -97,7 +104,7 @@ export default function PrivacyScreen() {
   }
 
   async function saveBackup(secret: string) {
-    if (backupLock.current) return;
+    if (backupLock.current || !active.current) return;
     backupLock.current = true;
     setBackupBusy(true);
     setBackupFeedback(null);
@@ -121,7 +128,7 @@ export default function PrivacyScreen() {
   }
 
   async function reviewBackup(secret?: string) {
-    if (backupLock.current || !backupSupported) return;
+    if (backupLock.current || !backupSupported || !active.current) return;
     backupLock.current = true;
     setBackupBusy(true);
     setReviewBusy(true);
@@ -195,7 +202,7 @@ export default function PrivacyScreen() {
       const result = await executePreparedRestore(plan, true, {
         stillActive: () => active.current && preparedRef.current === plan,
         exportBefore: () => secret === undefined
-          ? Promise.resolve({ status: 'failed' })
+          ? Promise.resolve({ status: 'failed' as const })
           : exportAndroidBackup(text => encryptLocalBackup(text, secret)),
         reconcile: () => syncLivePlanReminders(),
         onCommitted: beginCommitted,
@@ -302,7 +309,7 @@ export default function PrivacyScreen() {
         <SafeAreaView style={styles.safe}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
             <Text style={styles.title}>{passwordTask === 'review' ? 'Abrir respaldo cifrado' : passwordTask === 'restore' ? 'Proteger copia previa' : 'Proteger respaldo'}</Text>
-            <Text style={styles.cardBody}>Usa una frase de al menos 12 caracteres. WeekFlow no guarda esta contraseña ni puede recuperarla. Conserva una copia segura; sin ella no podrás abrir el archivo.</Text>
+            <Text style={styles.cardBody}>Usa una frase de al menos 12 caracteres. WeekFlow no guarda esta contraseña ni puede recuperarla. Conserva una copia segura; sin ella no podrás abrir el archivo. Un proveedor de almacenamiento puede sincronizar el archivo cifrado.</Text>
             <TextInput accessibilityLabel="Contraseña del respaldo" style={styles.passwordInput} value={password}
               onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="off" maxLength={256}
               placeholder="Contraseña" placeholderTextColor={colors.muted} />
@@ -361,7 +368,7 @@ export default function PrivacyScreen() {
           <Pressable accessibilityRole="button" accessibilityState={{ disabled: backupBusy || !backupSupported, busy: backupBusy }}
             disabled={backupBusy || !backupSupported} style={[styles.backupButton, (backupBusy || !backupSupported) && { opacity: 0.5 }]}
             onPress={confirmBackup}>
-            <Text style={styles.policyTitle}>{backupBusy && !reviewBusy ? 'Guardando respaldo…' : 'Guardar respaldo'}</Text>
+            <Text style={styles.policyTitle}>{backupBusy && !reviewBusy ? 'Protegiendo respaldo…' : 'Guardar respaldo cifrado'}</Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityState={{ disabled: backupBusy || !backupSupported, busy: reviewBusy }}
             disabled={backupBusy || !backupSupported} style={[styles.backupButton, (backupBusy || !backupSupported) && { opacity: 0.5 }]}
