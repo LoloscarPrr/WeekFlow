@@ -1,0 +1,44 @@
+name: Backup crypto compatibility candidate
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/backup-crypto-candidate.yml'
+      - 'experiments/backup-crypto/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.13.0'
+      - name: Capture baseline
+        run: |
+          npm ci --no-fund
+          npm audit --omit=dev --json > /tmp/backup-audit-before.json || test "$?" = 1
+      - name: Resolve exact candidate dependencies without modifying main
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-exact expo-crypto@57.0.4 @noble/hashes@2.4.0
+          npm ci --no-fund
+          npm audit --omit=dev --json > /tmp/backup-audit-after.json || test "$?" = 1
+          node experiments/backup-crypto/check-audit.cjs
+      - name: Verify PBKDF2 interoperability against Node
+        run: node experiments/backup-crypto/kdf-test.mjs
+      - name: Test SDK API and Metro import compatibility
+        run: |
+          cp experiments/backup-crypto/native-probe.ts.txt src/data/backup/nativeCryptoProbe.ts
+          node -e "const fs=require('node:fs');const f='app/privacy.tsx';fs.writeFileSync(f,'import { probeBackupCrypto } from \"@/src/data/backup/nativeCryptoProbe\";\\n'+fs.readFileSync(f,'utf8')+'\\nvoid probeBackupCrypto;\\n')"
+          npm run quality
+          npx expo export --platform android --output-dir /tmp/weekflow-backup-crypto-smoke
+      - name: Store review-only candidate manifest and lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekflow-backup-crypto-deps-review-only
+          path: |
+            package.json
+            package-lock.json
+          retention-days: 3
