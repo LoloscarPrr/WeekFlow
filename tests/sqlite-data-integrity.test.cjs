@@ -125,10 +125,17 @@ const wellness = load('src/data/backup/wellnessRestoreValidation.ts', name => {
   if (name.endsWith('/pantry')) return pantry;
   throw Error('unexpected import '+name);
 });
+const planning = load('src/data/backup/planningRestoreValidation.ts', name => {
+  if (name.endsWith('/calendarDate')) return calendar;
+  if (name.endsWith('/weekWindow')) return windowApi;
+  if (name.endsWith('/muscles')) return muscles;
+  throw Error('unexpected import '+name);
+});
 const { prepareCoreRestore, undoCoreRestore, RESTORE_CHECKPOINT_KEY } =
   load('src/data/backup/coreRestore.ts', name => {
     if (name === './localBackup') return format;
     if (name === './wellnessRestoreValidation') return wellness;
+    if (name === './planningRestoreValidation') return planning;
     if (name.endsWith('/calendarDate')) return calendar;
     if (name.endsWith('/weekWindow')) return windowApi;
     throw Error('unexpected import '+name);
@@ -269,3 +276,67 @@ assert.equal(plan.apply(true,now),'applied');
 assert.equal(store.read('food-pantry')[0].key,'huevo');
 assert.equal(undoCoreRestore(store,true),'undone');
 console.log('Ten wellness backup validation and transaction scope tests passed (mock native database).');
+
+rows.clear();
+const currentPlanKey='brain-confirmed-weekly-plan-v1';
+const nextPlanKey='brain-confirmed-weekly-plan-next-v1';
+const dayKey='day-live-state';
+const currentDay={...defaults.defaultDayState,energy:'cansado'};
+store.write(dayKey,currentDay);
+const sourceDay={...defaults.defaultDayState,energy:'vigoroso',settings:{...defaults.defaultDayState.settings,commuteOutMin:20},
+ actualExit:'18:30',actualExitAt:stamp,actualExitShiftKey:'old-shift',actualExitReplanConfirmed:true};
+const planRecord=(weekStart)=>({weekStart,createdAt:stamp,confirmedAt:stamp,status:'confirmed',
+ slots:[{id:'habit-slot',habitId:'h1',title:'Read',date:weekStart,start:'10:00',end:'10:15',durationMin:15,variant:'full',explanation:'Test'}],
+ moveSlots:[{id:'move-slot',date:weekStart,start:'11:00',end:'11:30',durationMin:30,intensity:'suave',muscles:'Cuerpo completo',sampleExercises:['Test'],explanation:'Test',targetMuscles:[]}],
+ moveSummary:{requested:1,completed:0,scheduled:1},shortfalls:[],warnings:[],workScheduleSignature:'source-signature'});
+const planningSource=[
+ {key:dayKey,value:sourceDay},
+ {key:currentPlanKey,value:planRecord(windowApi.mondayKey(now))},
+ {key:nextPlanKey,value:planRecord(windowApi.addWeek(windowApi.mondayKey(now)))},
+];
+const planningBackup=format.createLocalBackup(planningSource,now);
+plan=prepareCoreRestore(planningBackup,'planning-review',store,now);
+assert.equal(plan.summary.selectedKeys.length,3);
+assert.equal(plan.summary.restoresOnlyDaySettings,true);
+assert.equal(plan.summary.planningRequiresReview,true);
+failKey=nextPlanKey;
+assert.throws(()=>plan.apply(true,now),/simulated write failure/);
+assert.equal(store.read(dayKey).settings.commuteOutMin,75);
+assert.equal(store.readRaw(currentPlanKey),null);
+failKey=null;
+assert.equal(plan.apply(true,now),'applied');
+assert.equal(store.read(dayKey).energy,'cansado');
+assert.equal(store.read(dayKey).settings.commuteOutMin,20);
+assert.equal(store.read(dayKey).actualExit,null);
+assert.equal(store.read(dayKey).actualExitReplanConfirmed,false);
+assert.equal(store.read(currentPlanKey).workScheduleSignature,planning.RESTORED_PLAN_REVIEW_SIGNATURE);
+assert.equal(store.read(nextPlanKey).workScheduleSignature,planning.RESTORED_PLAN_REVIEW_SIGNATURE);
+assert.equal(undoCoreRestore(store,true),'undone');
+assert.equal(store.readRaw(currentPlanKey),null);
+assert.equal(store.read(dayKey).settings.commuteOutMin,75);
+const invalidPlan=JSON.parse(JSON.stringify(planningSource));
+invalidPlan[1].value.moveSlots[0].durationMin=90;
+assert.throws(()=>prepareCoreRestore(format.createLocalBackup(invalidPlan,now),'planning-review',store,now),/not eligible/);
+const invalidDay=JSON.parse(JSON.stringify(planningSource));
+invalidDay[0].value.settings.commuteOutMin=-1;
+assert.throws(()=>prepareCoreRestore(format.createLocalBackup(invalidDay,now),'planning-review',store,now),/not eligible/);
+store.write(dayKey,sourceDay);
+assert.throws(()=>prepareCoreRestore(planningBackup,'planning-review',store,now),/dependent state/);
+store.write(dayKey,currentDay);
+store.write(currentPlanKey,planRecord(windowApi.mondayKey(now)));
+assert.throws(()=>prepareCoreRestore(planningBackup,'planning-review',store,now),/dependent state/);
+// Exercise production Brain loader: a review marker cannot become actionable,
+// even when the imported plan is for this week and all other dependencies exist.
+rows.clear();
+const liveWeek=windowApi.mondayKey(new Date());
+store.write(currentPlanKey,{...planRecord(liveWeek),workScheduleSignature:planning.RESTORED_PLAN_REVIEW_SIGNATURE});
+const liveBrain=load('src/brain/weeklyPlanPersistence.ts',name=>{
+ if(name.endsWith('/planningRestoreValidation'))return planning;
+ if(name.endsWith('/SQLiteStateStore'))return {sqliteStateStore:store};
+ if(name==='./energyHistory'||name.endsWith('/state/persistence')||name.endsWith('/habits/persistence')||name==='./weeklyPlanner')return {};
+ throw Error('unexpected import '+name);
+});
+assert.equal(liveBrain.loadConfirmedWeeklyPlan(),null);
+assert.equal(liveBrain.confirmedWeekNeedsReview(0),true);
+assert.ok(store.readRaw(currentPlanKey));
+console.log('Planning restore and non-actionable imported Brain plan tests passed (mock native database).');
