@@ -98,7 +98,7 @@ function checkpointText(value: Checkpoint) {
 function restoreError(): never { throw new Error('Selected records are not eligible for core restore'); }
 
 // Explicit selection: other backup groups are reported as skipped, never silently restored.
-// The core is intentionally not wired to UI until runtime refresh and native QA are complete.
+// The UI must bind confirmation to this prepared operation and preserve a verified external backup before overwriting.
 export function prepareCoreRestore(text: string, scope: Scope, store: RestoreStore, now = new Date()) {
   const backup = parseLocalBackup(text);
   // Optional groups absent from an export must not clear existing rows.
@@ -158,10 +158,11 @@ export function prepareCoreRestore(text: string, scope: Scope, store: RestoreSto
 }
 
 // Validate the internal checkpoint before undo; never treat an imported file as a checkpoint.
-export function undoCoreRestore(store: RestoreStore, confirmed: boolean): Result {
+export function undoCoreRestore(store: RestoreStore, confirmed: boolean, expectedCheckpoint?: string): Result {
   if (confirmed !== true) return 'cancelled';
   const raw = store.readRaw(RESTORE_CHECKPOINT_KEY);
   if (raw === null || raw.length > 4_000_000) return 'blocked';
+  if (expectedCheckpoint !== undefined && raw !== expectedCheckpoint) return 'conflict';
   let cp: unknown;
   try { cp = JSON.parse(raw); } catch { return 'blocked'; }
   if (!record(cp) || !exact(cp,['version','createdAt','before','after','guards']) ||
@@ -209,6 +210,17 @@ export function prepareCheckpointDiscard(store: RestoreStore) {
         [{key:RESTORE_CHECKPOINT_KEY,raw}],
         [{key:RESTORE_CHECKPOINT_KEY,raw:null}],
       ) ? 'discarded' : 'conflict';
+    },
+  };
+}
+
+export function prepareCheckpointUndo(store: RestoreStore) {
+  const raw = store.readRaw(RESTORE_CHECKPOINT_KEY);
+  return {
+    available: raw !== null,
+    undo(confirmed: boolean): Result {
+      if (confirmed !== true) return 'cancelled';
+      return raw === null ? 'blocked' : undoCoreRestore(store,true,raw);
     },
   };
 }
