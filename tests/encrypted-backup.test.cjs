@@ -6,7 +6,10 @@ const crypto=require('node:crypto');
 function load(path,resolve){
  const mod={exports:{}};
  const code=ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- vm.runInNewContext(code,{exports:mod.exports,module:mod,require:resolve,TextEncoder,TextDecoder,Uint8Array,Date});
+ // Native mocks and ESM crypto dependencies must share the same JS realm.
+ // A separate VM creates foreign options objects and typed-array prototypes.
+ const execute=vm.runInThisContext('(function(exports,module,require){'+code+'\n})',{filename:path});
+ execute(mod.exports,mod,resolve);
  return mod.exports;
 }
 function sealed(bytes){
