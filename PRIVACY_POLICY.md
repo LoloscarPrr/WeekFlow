@@ -1,6 +1,6 @@
 # Política de privacidad de WeekFlow
 
-Última actualización: 24 de septiembre de 2026
+Última actualización: 30 de noviembre de 2026
 
 WeekFlow es una aplicación de organización personal para Android. Esta política explica qué datos usa la aplicación, dónde se procesan y qué controles tiene la persona usuaria.
 
@@ -28,25 +28,31 @@ WeekFlow guarda localmente en una base de datos de la aplicación:
 - registros de comida, movimiento y descanso;
 - preferencias, estado de la aplicación y consentimiento de privacidad.
 
-En la versión actual esos datos de planificación no se sincronizan con Firebase Authentication ni con un servidor de WeekFlow. Si en una versión futura se habilita respaldo o sincronización, la política y la información dentro de la aplicación deberán actualizarse antes de activar esa conducta.
+Tu planificación no se sincroniza con tu cuenta. Los respaldos que guardes voluntariamente son archivos independientes, no una sincronización automática.
+
+## Respaldos y restauración
+
+Desde Privacidad y datos puedes guardar un respaldo de los registros compatibles en una carpeta que tú elijas. Los nuevos respaldos de la aplicación están protegidos mediante cifrado y una contraseña de tu elección. WeekFlow no guarda esa contraseña ni ofrece recuperarla. Si eliges una carpeta de un proveedor de almacenamiento en la nube, ese proveedor puede sincronizar el archivo según su propia configuración. Los archivos antiguos sin cifrar no se protegen retroactivamente.
+
+La restauración revisa la compatibilidad de los registros y requiere confirmación. Puede conservar una copia previa local para deshacer la operación, además de solicitar un archivo de respaldo protegido antes de sustituir datos existentes. La copia local de reversión y la base de datos del teléfono no se cifran por esta función. Las copias externas que hayas guardado permanecen bajo tu control; eliminar tu cuenta no las elimina.
 
 ## Cámara, imágenes y archivos
 
-La cámara y el selector de archivos se usan únicamente cuando la persona elige importar un horario o revisar ingredientes dentro de Food. Las imágenes, PDF y planillas seleccionadas para horarios se procesan en el dispositivo para reconocer o extraer la información.
+La cámara y los selectores de archivos se usan cuando eliges importar un horario, revisar ingredientes en Food o guardar y abrir respaldos. El flujo habitual de lectura de imágenes, PDF y planillas de horarios se realiza en el dispositivo. La opción de IA visual, cuando esté disponible, requiere una autorización adicional para enviar la imagen.
 
-### WeekFlow Brain conversacional (opcional; aún no activado)
+### Conversación con IA (opcional, según disponibilidad)
 
-La app puede ofrecer en una próxima actualización un botón separado «Conversar con IA · enviar» **solo si el servidor está configurado**. Al tocarlo, la persona autoriza el envío de su mensaje y un máximo de seis intervenciones recientes, junto a un resumen mínimo del estado actual: fecha, energía, descripción de jornada, estado de Move, título de Rest y cantidad de registros de Food. Se envían a un servidor WeekFlow (Supabase) que consulta a OpenAI. **La app no adjunta automáticamente el nombre del perfil, fotos, horarios completos de compañeros ni títulos de alimentos**. Sin embargo, cualquier dato personal que la persona escriba en el mensaje sí se transmite; evita información sensible o de terceros. No se transmiten mensajes al escribir sin tocar el botón.
+La app puede ofrecer un botón separado «Conversar con IA · enviar» **solo si el servidor está configurado**. Al tocarlo, la persona autoriza el envío de su mensaje y un máximo de seis intervenciones recientes, junto a un resumen mínimo del estado actual: fecha, energía, descripción de jornada, estado de Move, título de Rest y cantidad de registros de Food. Se envían a un servidor WeekFlow (Supabase) que consulta a OpenAI. **La app no adjunta automáticamente el nombre del perfil, fotos, horarios completos de compañeros ni títulos de alimentos**. Sin embargo, cualquier dato personal que la persona escriba en el mensaje sí se transmite; evita información sensible o de terceros. No se transmiten mensajes al escribir sin tocar el botón.
 
 El historial de la conversación existe solo en memoria mientras la pantalla está abierta; no se guarda en SQLite ni se usa para entrenar modelos desde WeekFlow. El backend solicita `store:false` a OpenAI, pero esto no implica ausencia absoluta de retención técnica por los proveedores, que operan bajo sus políticas. El servicio requiere Cuenta WeekFlow autenticada con correo verificado. El asistente no ejecuta acciones sugeridas por IA: el motor local las valida y exige confirmación explícita.
 
-Sin servidor activo, la aplicación conserva «Interpretar» de funcionamiento local y no transmite datos de la conversación. Antes de poner el servicio en producción deben verificarse gastos, límites de uso, privacidad y funcionamiento de extremo a extremo.
+Sin servidor activo, la aplicación conserva «Interpretar» de funcionamiento local y no transmite datos de la conversación. El servicio puede no estar disponible o estar sujeto a límites de uso.
 
 ### IA visual de horarios, únicamente si se habilita
 
-En una versión futura puede habilitarse un botón separado «Interpretar con IA visual (opcional)». Este botón **no aparece ni transmite datos** si el servidor de visión no está configurado. Si se habilita, la app requiere una sesión de Cuenta WeekFlow y pide autorización explícita **para cada imagen** antes de subir esa imagen y el nombre buscado a un servidor WeekFlow (Supabase) que la envía al proveedor de IA (OpenAI) para extraer siete jornadas. La imagen puede mostrar nombres y turnos de compañeros; no se debe enviar material de terceros sin autorización. No se transmiten otros documentos ni el calendario guardado. El servidor está diseñado sin almacenamiento deliberado de fotos y solicita `store:false` al proveedor; esto no equivale a asegurar que toda la infraestructura carece de retención técnica. La persona puede seguir usando siempre OCR local, y WeekFlow no guarda ningún horario importado sin confirmación.
+Según disponibilidad, puede habilitarse un botón separado «Interpretar con IA visual (opcional)». Este botón **no aparece ni transmite datos** si el servidor de visión no está configurado. Si se habilita, la app requiere una sesión de Cuenta WeekFlow y pide autorización explícita **para cada imagen** antes de subir esa imagen y el nombre buscado a un servidor WeekFlow (Supabase) que la envía al proveedor de IA (OpenAI) para extraer siete jornadas. La imagen puede mostrar nombres y turnos de compañeros; no se debe enviar material de terceros sin autorización. No se transmiten otros documentos ni el calendario guardado. El servidor está diseñado sin almacenamiento deliberado de fotos y solicita `store:false` al proveedor; esto no equivale a asegurar que toda la infraestructura carece de retención técnica. La persona puede seguir usando siempre OCR local, y WeekFlow no guarda ningún horario importado sin confirmación.
 
-**Esta capacidad remota aún no está activada en la versión que se prepara**: Supabase WeekFlow y las credenciales/costos de IA deben habilitarse y verificarse por separado. El flujo normal de captura se mantiene local.
+El flujo normal de captura se mantiene local aunque la opción remota no esté disponible.
 
 En Food, una foto elegida o tomada se procesa localmente para leer nombres o etiquetas visibles y proponer candidatos de despensa. La foto no se guarda como parte de la despensa ni se sube a servidores de WeekFlow. Los candidatos solo se incorporan cuando la persona los revisa y confirma; si la imagen no permite reconocer suficiente texto, se puede completar manualmente.
 
@@ -54,7 +60,7 @@ WeekFlow no adjunta deliberadamente estas imágenes a informes de fallos.
 
 ## Notificaciones
 
-Las notificaciones de WeekFlow son recordatorios locales programados en el dispositivo. La aplicación no utiliza Firebase Cloud Messaging para registrar el dispositivo ni para enviar notificaciones remotas.
+Los recordatorios habituales de WeekFlow se programan en el dispositivo. Android controla sus permisos y entrega; programarlos no garantiza su recepción. Las versiones de desarrollo pueden ofrecer una prueba remota experimental, separada de los recordatorios habituales: si una cuenta autorizada la solicita, se envía su identificador de notificaciones al servicio WeekFlow para probar la entrega mediante Firebase Cloud Messaging. Esta prueba no envía la agenda y no está disponible en la interfaz comercial.
 
 ## Informes técnicos de fallos opcionales
 
