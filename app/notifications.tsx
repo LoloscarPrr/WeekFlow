@@ -20,6 +20,7 @@ import {
 } from '@/src/services/notifications';
 import { loadDayState, loadWeekState, loadWeekStateForDate } from '@/src/state/persistence';
 import { colors } from '@/src/theme/colors';
+import { customerReminderStatus } from '@/src/notifications/customerStatus';
 
 type PreferenceKey = 'departure' | 'important' | 'rest';
 
@@ -69,11 +70,17 @@ export default function NotificationPreferencesScreen() {
   const changeSequence = useRef(0);
 
   async function refreshDiagnostics() {
+    const sequence = changeSequence.current;
     setCheckingDiagnostics(true);
     try {
-      setDiagnostics(await getNotificationDeliveryDiagnostics());
+      const snapshot = await getNotificationDeliveryDiagnostics();
+      if (sequence !== changeSequence.current) return;
+      setDiagnostics(snapshot);
     } catch {
-      setStatus('No pudimos consultar los permisos y las alarmas de Android.');
+      if (sequence === changeSequence.current) {
+        setDiagnostics(null);
+        setStatus('No pudimos comprobar el estado de tus recordatorios.');
+      }
     } finally {
       setCheckingDiagnostics(false);
     }
@@ -154,6 +161,7 @@ export default function NotificationPreferencesScreen() {
     const sequence = ++changeSequence.current;
     const saved = saveNotificationPreferences(next);
     setPreferences(saved);
+    setDiagnostics(null);
     setRestProtectionLabel(protectedWindowLabel());
     setStatus('Actualizando recordatorios…');
 
@@ -162,13 +170,7 @@ export default function NotificationPreferencesScreen() {
         const current = await getNotificationDeliveryDiagnostics();
         if (sequence !== changeSequence.current) return;
         setDiagnostics(current);
-        if (!saved.enabled) {
-          setStatus(current.scheduledManagedCount === 0 ? 'Recordatorios desactivados.' : 'Todavía hay avisos pendientes. Intenta actualizar el estado.');
-        } else if (!current.permissionGranted || current.channelEnabled === false) {
-          setStatus('Android está bloqueando notificaciones o el canal de recordatorios.');
-        } else {
-          setStatus(current.scheduledManagedCount > 0 ? 'Tus próximos recordatorios están programados. Android puede retrasarlos.' : 'No hay recordatorios programados en este momento.');
-        }
+        setStatus(customerReminderStatus(saved.enabled, current));
       })
       .catch(() => {
         if (sequence === changeSequence.current) setStatus('Guardamos tus preferencias, pero no pudimos comprobar los recordatorios.');
@@ -272,7 +274,7 @@ export default function NotificationPreferencesScreen() {
 
         <View style={styles.statusCard}>
           <Text style={styles.statusTitle}>ESTADO DE TUS RECORDATORIOS</Text>
-          <Text style={styles.statusBody}>{!preferences.enabled ? 'Desactivados por ti.' : !diagnostics ? 'Estado pendiente de comprobar.' : !diagnostics.permissionGranted ? 'Permite las notificaciones en los ajustes de tu teléfono.' : diagnostics.channelEnabled === false ? 'Los avisos de WeekFlow están bloqueados o aún no disponibles en Android.' : 'Permiso de notificaciones disponible.'}</Text>
+          <Text style={styles.statusBody}>{customerReminderStatus(preferences.enabled, diagnostics)}</Text>
           {preferences.enabled && diagnostics?.exactAlarmPermission === 'blocked' ? <Text style={styles.statusWarning}>Los recordatorios con hora pueden retrasarse si no permites las alarmas exactas.</Text> : null}
           {preferences.enabled && diagnostics?.exactAlarmPermission === 'unavailable' ? <Text style={styles.statusBody}>No pudimos comprobar el permiso de alarmas con hora.</Text> : null}
           <Text style={styles.statusBody}>Si no recibes avisos, revisa los permisos y las restricciones de batería de tu teléfono.</Text>
