@@ -24,8 +24,9 @@ function validSize(size: number) {
 }
 
 // Read-only inspection. No SQLite access, no imported personal values returned.
-export async function reviewBackupWithPort(port: BackupReviewPort): Promise<BackupReviewResult> {
+export async function reviewBackupWithPort(port: BackupReviewPort, inspect?: (text: string) => void): Promise<BackupReviewResult> {
   let scratch: string | null = null;
+  let inspectedText: string | null = null;
   let result: BackupReviewResult = { status: 'failed' };
   try {
     const selected = await port.pick();
@@ -47,7 +48,7 @@ export async function reviewBackupWithPort(port: BackupReviewPort): Promise<Back
       const text = await port.read(copy);
       if (text.length > BACKUP_MAX_CHARS) result = { status: 'too-large' };
       else {
-        try { result = { status: 'preview', preview: previewLocalBackup(text) }; }
+        try { result = { status: 'preview', preview: previewLocalBackup(text) }; inspectedText = text; }
         catch { result = { status: 'invalid' }; }
       }
     }
@@ -60,10 +61,14 @@ export async function reviewBackupWithPort(port: BackupReviewPort): Promise<Back
       catch { result = { status: 'cleanup-failed' }; }
     }
   }
+  // Hand the exact reviewed text to the caller only after successful cleanup.
+  if (result.status === 'preview' && inspectedText !== null && inspect) {
+    try { inspect(inspectedText); } catch { return { status: 'failed' }; }
+  }
   return result;
 }
 
-export async function reviewAndroidBackup(): Promise<BackupReviewResult> {
+export async function reviewAndroidBackup(inspect?: (text: string) => void): Promise<BackupReviewResult> {
   if (Platform.OS !== 'android' || Number(Platform.Version) < 30) {
     return { status: 'unavailable' };
   }
@@ -88,5 +93,5 @@ export async function reviewAndroidBackup(): Promise<BackupReviewResult> {
     copy: (from, to) => FileSystem.copyAsync({ from, to }),
     read: uri => FileSystem.readAsStringAsync(uri),
     removeScratch: uri => FileSystem.deleteAsync(uri, { idempotent: true }),
-  });
+  }, inspect);
 }
