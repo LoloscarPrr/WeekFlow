@@ -1,5 +1,6 @@
 import { parseLocalBackup } from './localBackup';
 import { WELLNESS_RESTORE_KEYS, validWellnessRecord } from './wellnessRestoreValidation';
+import { PLANNING_RESTORE_KEYS, preparePlanningRecord } from './planningRestoreValidation';
 import { isLocalDateKey, mondayBasedDay, parseLocalDateKey } from '../../domain/services/calendarDate';
 import { addWeek, mondayKey } from '../../domain/services/weekWindow';
 
@@ -7,8 +8,8 @@ export const RESTORE_CHECKPOINT_KEY = 'restore-checkpoint-v1';
 const CORE = ['user-profile', 'week-state', 'week-window-v1'] as const;
 const SCHEDULE_GUARDS = ['brain-confirmed-weekly-plan-v1', 'brain-confirmed-weekly-plan-next-v1',
   'move-active-session', 'move-runtime-v1', 'day-live-state'] as const;
-type Scope = 'profile' | 'schedule' | 'profile-and-schedule' | 'wellness';
-const RESTORE_KEYS: readonly string[] = [...CORE,...WELLNESS_RESTORE_KEYS];
+type Scope = 'profile' | 'schedule' | 'profile-and-schedule' | 'wellness' | 'planning-review';
+const RESTORE_KEYS: readonly string[] = [...CORE,...WELLNESS_RESTORE_KEYS,...PLANNING_RESTORE_KEYS];
 type Row = { key: string; raw: string | null };
 export type RestoreStore = {
   readRaw(key: string): string | null;
@@ -82,6 +83,7 @@ function keysFor(scope: Scope): readonly string[] {
   if (scope === 'schedule') return CORE.slice(1);
   if (scope === 'profile-and-schedule') return CORE;
   if (scope === 'wellness') return WELLNESS_RESTORE_KEYS;
+  if (scope === 'planning-review') return PLANNING_RESTORE_KEYS;
   throw new Error('Unsupported restore scope');
 }
 function snapshot(store: RestoreStore, keys: readonly string[]): Row[] {
@@ -99,22 +101,30 @@ function restoreError(): never { throw new Error('Selected records are not eligi
 export function prepareCoreRestore(text: string, scope: Scope, store: RestoreStore, now = new Date()) {
   const backup = parseLocalBackup(text);
   // For wellness, restore only explicitly present groups; missing groups are never cleared.
-  const keys = keysFor(scope).filter(key => scope !== 'wellness' || backup.entries.some(entry=>entry.key===key));
+  const keys = keysFor(scope).filter(key => (scope !== 'wellness' && scope !== 'planning-review') || backup.entries.some(entry=>entry.key===key));
   if (!keys.length) restoreError();
   const needsGuards = scope !== 'profile';
   const monday = mondayKey(now);
+  const before = snapshot(store,keys);
+  const allGuards = needsGuards ? snapshot(store,SCHEDULE_GUARDS) : [];
+  if (allGuards.some(row => !guardClear(row)) || store.readRaw(RESTORE_CHECKPOINT_KEY) !== null) {
+    throw new Error('Restore blocked by existing dependent state or pending undo');
+  }
+  const guards = allGuards.filter(row => !keys.includes(row.key));
   const after = keys.map(key => {
     const item = backup.entries.find(entry => entry.key === key);
-    if (!item || !(key === 'user-profile' ? profile(item.value)
+    if (!item) restoreError();
+    if (scope === 'planning-review') {
+      const rawBefore = before.find(row=>row.key===key)?.raw ?? null;
+      const prepared = preparePlanningRecord(key,item.value,rawBefore===null?null:JSON.parse(rawBefore),now);
+      if (!prepared) restoreError();
+      return {key,raw:JSON.stringify(prepared)};
+    }
+    if (!(key === 'user-profile' ? profile(item.value)
       : key === 'week-state' ? week(item.value)
       : key === 'week-window-v1' ? windowValid(item.value,monday) : validWellnessRecord(key,item.value))) restoreError();
     return {key,raw:JSON.stringify(item.value)};
   });
-  const before = snapshot(store,keys);
-  const guards = needsGuards ? snapshot(store,SCHEDULE_GUARDS) : [];
-  if (guards.some(row => !guardClear(row)) || store.readRaw(RESTORE_CHECKPOINT_KEY) !== null) {
-    throw new Error('Restore blocked by existing dependent state or pending undo');
-  }
   const checkpoint: Checkpoint = {version:1,createdAt:now.toISOString(),before,after,guards};
   const raw = checkpointText(checkpoint);
   const expected = [...before,...guards,{key:RESTORE_CHECKPOINT_KEY,raw:null}];
@@ -122,7 +132,9 @@ export function prepareCoreRestore(text: string, scope: Scope, store: RestoreSto
   return {
     summary: { scope, createdAt:backup.createdAt, selectedKeys:[...keys],
       skippedKeys:backup.entries.filter(entry=>!keys.includes(entry.key)).map(entry=>entry.key),
-      existingGroups:before.filter(row=>row.raw!==null).length },
+      existingGroups:before.filter(row=>row.raw!==null).length,
+      planningRequiresReview:scope==='planning-review',
+      restoresOnlyDaySettings:scope==='planning-review' && keys.includes('day-live-state') },
     apply(confirmed: boolean, at = new Date()): Result {
       if (confirmed !== true) return 'cancelled';
       if (needsGuards && mondayKey(at) !== monday) return 'blocked';
@@ -155,10 +167,13 @@ export function undoCoreRestore(store: RestoreStore, confirmed: boolean): Result
   const scope = keys.length===1 && keys[0]===CORE[0] ? 'profile'
     : keys.length===2 && keys.includes(CORE[1]) && keys.includes(CORE[2]) ? 'schedule'
     : keys.length===3 && CORE.every(key=>keys.includes(key)) ? 'profile-and-schedule'
-    : keys.length>0 && keys.every(key=>(WELLNESS_RESTORE_KEYS as readonly string[]).includes(key)) ? 'wellness' : null;
+    : keys.length>0 && keys.every(key=>(WELLNESS_RESTORE_KEYS as readonly string[]).includes(key)) ? 'wellness'
+    : keys.length>0 && keys.every(key=>(PLANNING_RESTORE_KEYS as readonly string[]).includes(key)) ? 'planning-review' : null;
+  const expectedGuardKeys = scope==='profile' ? [] : SCHEDULE_GUARDS.filter(key=>!keys.includes(key));
   if (!scope || cp.before.length!==keys.length || cp.before.some(row=>!keys.includes(row.key)) ||
       cp.after.some(row=>row.raw===null) ||
-      (scope==='profile' ? cp.guards.length!==0 : cp.guards.length!==SCHEDULE_GUARDS.length || cp.guards.some(row=>!guardClear(row)))) return 'blocked';
+      cp.guards.length!==expectedGuardKeys.length || cp.guards.some(row=>!(expectedGuardKeys as readonly string[]).includes(row.key)||!guardClear(row)) ||
+      (scope==='planning-review' && cp.before.some(row=>!guardClear(row)))) return 'blocked';
   return store.compareAndSwapRawBatch(
     [...cp.after,...cp.guards,{key:RESTORE_CHECKPOINT_KEY,raw}],
     [...cp.before,{key:RESTORE_CHECKPOINT_KEY,raw:null}],
