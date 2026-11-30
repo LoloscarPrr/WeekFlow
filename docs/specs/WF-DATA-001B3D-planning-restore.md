@@ -1,0 +1,10 @@
+# WF-DATA-001B3D — Planning restore review
+
+Status: internal implementation candidate, app version remains 0.5.47. No restore UI activation.
+
+- Adds planning-review scope for day-live-state and current/next confirmed weekly plan keys. Together with previous scopes, all 16 exportable keys now have an internal policy; this is not a lossless full restore or single-operation full restore.
+- Day state: validate the source structure and settings, restore durable minute settings only, keep valid destination energy (or neutral bien on a fresh device), never import historical actual exit, shift key or confirmed replan. Existing destination actual-exit or confirmed plan/runtime blocks the operation.
+- Plans: validate fields, date range, canonical timestamp, slot duration, unique IDs, supported intensity/variant, summaries and list shapes. Only current and next anchored weeks are accepted. Replace imported schedule signature with restore-reconfirmation-required. Production Brain loader explicitly excludes those plans from actionable outputs and flags the need for review. Recalculate and confirm through normal Brain flow, never silently activate the imported plan. Old or noncanonical plans may be rejected.
+- Guarded atomic compare-and-swap, checkpoint and undo are retained. Planning target rows are checked alongside non-target runtime guards, without duplicate transaction keys. Tests exercise rollback, stale/dependent state, rejection, preservation of current energy, and actual Brain read API against fake SQLite.
+- Remaining before user-facing restore: one consistent full/selected restore transaction and checkpoint retention/discard UX, semantic compatibility with real export fixtures, cross-record validation and date rollover, source file binding, external backup before restore, actual device notification/runtime/cache reconciliation and screen refresh, privacy/ciphering and native Android tests. Current checkpoint prevents multiple scopes from being restored successively without undo; do not advertise full restore yet.
+- No new dependencies, schema, signing, credentials, cloud service or Architecture 360 change.
