@@ -42,8 +42,16 @@ async function run() {
   assert.equal(r.status,'failed');assert.equal(calls.at(-1),'remove');
   r=await exportBackupWithPort({...port,write:async()=>{throw Error('disk full');},remove:async()=>{throw Error('denied');}},()=>text);
   assert.equal(r.status,'partial');
+  calls.length=0;
+  r=await exportBackupWithPort(port,()=>text,async()=>{throw Error('encryption failed');});
+  assert.equal(r.status,'failed');
+  assert.deepEqual(calls,[]);
+  r=await exportBackupWithPort(port,()=>text,async()=> 'encrypted-example');
+  assert.equal(r.status,'saved');
+  assert.equal(stored,'encrypted-example');
   const screen=fs.readFileSync('app/privacy.tsx','utf8');
-  assert.match(screen,/Guardar respaldo sin cifrar/);
+  assert.match(screen,/exportAndroidBackup\(text => encryptLocalBackup\(text, secret\)\)/);
+  assert.match(screen,/secureTextEntry/);
   assert.match(screen,/Revisa un archivo compatible para habilitar la restauración./);
   assert.match(screen,/backupLock.current/);
   assert.match(screen,/onPress=\{confirmBackup\}/);

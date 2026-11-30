@@ -20,17 +20,19 @@ export type BackupFilePort = {
 export async function exportBackupWithPort(
   port: BackupFilePort,
   capture: () => string = captureLocalBackup,
+  encode: (text: string) => Promise<string> = async text => text,
 ): Promise<BackupExportResult> {
   let createdUri: string | null = null;
   try {
     const text = capture();
     const preview = previewLocalBackup(text);
+    const output = await encode(text);
     const directory = await port.chooseDirectory();
     if (!directory.granted) return { status: 'cancelled' };
     const name = 'WeekFlow-respaldo-' + preview.createdAt.replace(/[:.]/g, '-');
     createdUri = await port.createFile(directory.directoryUri, name, 'application/json');
-    await port.write(createdUri, text);
-    if (await port.read(createdUri) !== text) throw new Error('Backup verification failed');
+    await port.write(createdUri, output);
+    if (await port.read(createdUri) !== output) throw new Error('Backup verification failed');
     return { status: 'saved', recordCount: preview.recordCount };
   } catch {
     if (createdUri !== null) {
@@ -40,7 +42,7 @@ export async function exportBackupWithPort(
   }
 }
 
-export async function exportAndroidBackup(): Promise<BackupExportResult> {
+export async function exportAndroidBackup(encode?: (text: string) => Promise<string>): Promise<BackupExportResult> {
   if (Platform.OS !== 'android' || Number(Platform.Version) < 30) {
     return { status: 'unavailable' };
   }
@@ -51,5 +53,5 @@ export async function exportAndroidBackup(): Promise<BackupExportResult> {
     write: (uri, text) => FileSystem.writeAsStringAsync(uri, text),
     read: uri => FileSystem.readAsStringAsync(uri),
     remove: uri => FileSystem.deleteAsync(uri, { idempotent: true }),
-  });
+  }, captureLocalBackup, encode);
 }

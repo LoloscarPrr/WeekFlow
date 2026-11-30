@@ -12,10 +12,12 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { exportAndroidBackup } from '@/src/data/backup/exportBackup';
 import { reviewAndroidBackup } from '@/src/data/backup/reviewBackup';
+import { encryptLocalBackup, decryptLocalBackup, MAX_ENCRYPTED_BACKUP_CHARS } from '@/src/data/backup/encryptedBackup';
 import { prepareCoreRestore, prepareCheckpointDiscard, prepareCheckpointUndo, RESTORE_CHECKPOINT_KEY } from '@/src/data/backup/coreRestore';
 import { executePreparedRestore, executePreparedUndo, type RestoreOutcome } from '@/src/data/backup/restoreFlow';
 import { sqliteStateStore } from '@/src/data/local/sqlite/SQLiteStateStore';
@@ -56,16 +58,53 @@ export default function PrivacyScreen() {
     setEligible(false);
     setReviewSummary(null);
     refreshCheckpoint();
-    return () => { active.current = false; preparedRef.current = null; };
+    return () => {
+      active.current = false;
+      preparedRef.current = null;
+      passwordPlan.current = null;
+      setPasswordTask(null);
+      setPassword('');
+      setRepeatPassword('');
+    };
   }, [refreshCheckpoint]));
   const [backupBusy, setBackupBusy] = useState(false);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewSummary, setReviewSummary] = useState<{ createdAt: string; recordCount: number; version: number } | null>(null);
   const [backupFeedback, setBackupFeedback] = useState<string | null>(null);
   const backupSupported = Platform.OS === 'android' && Number(Platform.Version) >= 30;
+  const [passwordTask, setPasswordTask] = useState<'save' | 'review' | 'restore' | null>(null);
+  const [password, setPassword] = useState('');
+  const [repeatPassword, setRepeatPassword] = useState('');
+  const passwordPlan = useRef<ReturnType<typeof prepareCoreRestore> | null>(null);
 
-  async function saveBackup() {
-    if (backupLock.current) return;
+  function closePassword() {
+    setPasswordTask(null);
+    setPassword('');
+    setRepeatPassword('');
+    passwordPlan.current = null;
+  }
+
+  function requestPassword(task: 'save' | 'review' | 'restore', plan?: ReturnType<typeof prepareCoreRestore>) {
+    if (backupLock.current || !active.current || !backupSupported) return;
+    closePassword();
+    passwordPlan.current = plan ?? null;
+    setPasswordTask(task);
+  }
+
+  function submitPassword() {
+    if (!active.current || backupLock.current || !passwordTask || password.length < 12 || password.length > 256 ||
+      (passwordTask !== 'review' && password !== repeatPassword)) return;
+    const task = passwordTask;
+    const secret = password;
+    const plan = passwordPlan.current;
+    closePassword();
+    if (task === 'save') void saveBackup(secret);
+    else if (task === 'review') void reviewBackup(secret);
+    else if (plan) void runRestore(plan, secret);
+  }
+
+  async function saveBackup(secret: string) {
+    if (backupLock.current || !active.current) return;
     backupLock.current = true;
     setBackupBusy(true);
     setBackupFeedback(null);
@@ -73,9 +112,9 @@ export default function PrivacyScreen() {
     preparedRef.current = null;
     setEligible(false);
     try {
-      const result = await exportAndroidBackup();
+      const result = await exportAndroidBackup(text => encryptLocalBackup(text, secret));
       setBackupFeedback(result.status === 'saved'
-        ? 'Respaldo guardado y verificado. Conserva el archivo en un lugar seguro.'
+        ? 'Respaldo cifrado guardado y verificado. Conserva el archivo y recuerda tu contraseña.'
         : result.status === 'cancelled' ? 'Exportación cancelada. Tus datos no cambiaron.'
         : result.status === 'partial' ? 'No se pudo verificar ni retirar el archivo incompleto. Elimínalo desde el gestor de archivos.'
         : result.status === 'unavailable' ? 'Exportación disponible en Android 11 o superior.'
@@ -88,8 +127,8 @@ export default function PrivacyScreen() {
     }
   }
 
-  async function reviewBackup() {
-    if (backupLock.current || !backupSupported) return;
+  async function reviewBackup(secret?: string) {
+    if (backupLock.current || !backupSupported || !active.current) return;
     backupLock.current = true;
     setBackupBusy(true);
     setReviewBusy(true);
@@ -102,6 +141,10 @@ export default function PrivacyScreen() {
         if (!active.current) return;
         try { preparedRef.current = prepareCoreRestore(text, 'combined', sqliteStateStore); }
         catch { preparedRef.current = null; }
+      }, secret === undefined ? undefined : {
+        maxBytes: MAX_ENCRYPTED_BACKUP_CHARS,
+        maxChars: MAX_ENCRYPTED_BACKUP_CHARS,
+        decode: text => decryptLocalBackup(text, secret),
       });
       if (!active.current) return;
       if (result.status === 'preview') {
@@ -113,7 +156,7 @@ export default function PrivacyScreen() {
       } else {
         setBackupFeedback(result.status === 'cancelled' ? 'Revisión cancelada.'
           : result.status === 'too-large' ? 'No se pudo comprobar un tamaño de archivo compatible.'
-          : result.status === 'invalid' ? 'El archivo no tiene un formato de respaldo compatible.'
+          : result.status === 'invalid' ? 'Archivo incompatible, alterado o contraseña incorrecta.'
           : result.status === 'cleanup-failed' ? 'No se pudo limpiar la copia temporal privada. No se restauraron datos.'
           : 'No se pudo revisar el archivo. Tus datos no cambiaron.');
       }
@@ -150,7 +193,7 @@ export default function PrivacyScreen() {
     setRestartError(false);
   }
 
-  async function runRestore(plan: ReturnType<typeof prepareCoreRestore>) {
+  async function runRestore(plan: ReturnType<typeof prepareCoreRestore>, secret?: string) {
     if (backupLock.current || !active.current || preparedRef.current !== plan) return;
     backupLock.current = true;
     setBackupBusy(true);
@@ -158,7 +201,9 @@ export default function PrivacyScreen() {
     try {
       const result = await executePreparedRestore(plan, true, {
         stillActive: () => active.current && preparedRef.current === plan,
-        exportBefore: exportAndroidBackup,
+        exportBefore: () => secret === undefined
+          ? Promise.resolve({ status: 'failed' as const })
+          : exportAndroidBackup(text => encryptLocalBackup(text, secret)),
         reconcile: () => syncLivePlanReminders(),
         onCommitted: beginCommitted,
       });
@@ -177,7 +222,7 @@ export default function PrivacyScreen() {
     if (!plan || backupLock.current || !active.current) return;
     Alert.alert('Restaurar respaldo',
       'Se reemplazarán los grupos incluidos del archivo. Verifica que sea tu respaldo. Los planes de Brain necesitarán reconfirmación y se conservará tu energía actual. Si existen datos que reemplazar, deberás guardar una copia previa. Después tendrás que reiniciar WeekFlow.',
-      [{ text: 'Cancelar', style: 'cancel' }, { text: 'Restaurar', style: 'destructive', onPress: () => { void runRestore(plan); } }]);
+      [{ text: 'Cancelar', style: 'cancel' }, { text: 'Restaurar', style: 'destructive', onPress: () => { if (plan.summary.existingGroups > 0) requestPassword('restore', plan); else void runRestore(plan); } }]);
   }
 
   function confirmUndo() {
@@ -232,9 +277,7 @@ export default function PrivacyScreen() {
 
   function confirmBackup() {
     if (backupLock.current || !backupSupported) return;
-    Alert.alert('Guardar respaldo sin cifrar',
-      'El archivo contiene datos personales legibles. Elige una carpeta privada. Si seleccionas un proveedor de nube, este puede sincronizarlo. La restauración requiere que el archivo sea compatible con el contexto actual.',
-      [{ text: 'Cancelar', style: 'cancel' }, { text: 'Elegir carpeta', onPress: () => { void saveBackup(); } }]);
+    requestPassword('save');
   }
 
   async function changeCrashReporting(enabled: boolean) {
@@ -262,6 +305,25 @@ export default function PrivacyScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
+      <Modal visible={passwordTask !== null} animationType="fade" onRequestClose={closePassword}>
+        <SafeAreaView style={styles.safe}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+            <Text style={styles.title}>{passwordTask === 'review' ? 'Abrir respaldo cifrado' : passwordTask === 'restore' ? 'Proteger copia previa' : 'Proteger respaldo'}</Text>
+            <Text style={styles.cardBody}>Usa una frase de al menos 12 caracteres. WeekFlow no guarda esta contraseña ni puede recuperarla. Conserva una copia segura; sin ella no podrás abrir el archivo. Un proveedor de almacenamiento puede sincronizar el archivo cifrado.</Text>
+            <TextInput accessibilityLabel="Contraseña del respaldo" style={styles.passwordInput} value={password}
+              onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="off" maxLength={256}
+              placeholder="Contraseña" placeholderTextColor={colors.muted} />
+            {passwordTask !== 'review' ? <TextInput accessibilityLabel="Repetir contraseña" style={styles.passwordInput}
+              value={repeatPassword} onChangeText={setRepeatPassword} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="off" maxLength={256}
+              placeholder="Repetir contraseña" placeholderTextColor={colors.muted} /> : null}
+            <Pressable accessibilityRole="button" disabled={password.length < 12 || (passwordTask !== 'review' && password !== repeatPassword)}
+              style={[styles.backupButton, (password.length < 12 || (passwordTask !== 'review' && password !== repeatPassword)) && { opacity: 0.5 }]} onPress={submitPassword}>
+              <Text style={styles.policyTitle}>Continuar</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" style={styles.backupButton} onPress={closePassword}><Text style={styles.policyTitle}>Cancelar</Text></Pressable>
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
       <Modal visible={committed} animationType="fade" onRequestClose={() => {}}>
         <SafeAreaView style={[styles.safe, { justifyContent: 'center', padding: 24, gap: 16 }]}>
           <Text style={styles.title}>Datos guardados</Text>
@@ -301,17 +363,22 @@ export default function PrivacyScreen() {
           <Text style={styles.cardTitle}>Respaldo y restauración</Text>
           <Text style={styles.cardBody}>
             Guarda una copia de tus horarios, hábitos, preferencias e historiales disponibles.
-            No incluye tu sesión ni permisos. El archivo no está cifrado.
+            No incluye tu sesión ni permisos. Los nuevos respaldos se cifran con una contraseña propia. Los archivos antiguos sin cifrar siguen siendo legibles.
           </Text>
           <Pressable accessibilityRole="button" accessibilityState={{ disabled: backupBusy || !backupSupported, busy: backupBusy }}
             disabled={backupBusy || !backupSupported} style={[styles.backupButton, (backupBusy || !backupSupported) && { opacity: 0.5 }]}
             onPress={confirmBackup}>
-            <Text style={styles.policyTitle}>{backupBusy && !reviewBusy ? 'Guardando respaldo…' : 'Guardar respaldo'}</Text>
+            <Text style={styles.policyTitle}>{backupBusy && !reviewBusy ? 'Protegiendo respaldo…' : 'Guardar respaldo cifrado'}</Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityState={{ disabled: backupBusy || !backupSupported, busy: reviewBusy }}
             disabled={backupBusy || !backupSupported} style={[styles.backupButton, (backupBusy || !backupSupported) && { opacity: 0.5 }]}
-            onPress={() => { void reviewBackup(); }}>
-            <Text style={styles.policyTitle}>{reviewBusy ? 'Revisando archivo…' : 'Revisar archivo de respaldo'}</Text>
+            onPress={() => requestPassword('review')}>
+            <Text style={styles.policyTitle}>{reviewBusy ? 'Revisando archivo…' : 'Abrir respaldo cifrado'}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={backupBusy || !backupSupported} style={[styles.backupButton, (backupBusy || !backupSupported) && { opacity: 0.5 }]}
+            onPress={() => Alert.alert('Respaldo antiguo sin cifrar', 'Este archivo contiene datos personales legibles. Úsalo solo si confías en su origen.',
+              [{text:'Cancelar',style:'cancel'},{text:'Elegir archivo',onPress:()=>{void reviewBackup();}}])}>
+            <Text style={styles.policyTitle}>Abrir respaldo antiguo</Text>
           </Pressable>
           {reviewSummary ? (
             <View style={styles.reviewSummary}>
@@ -454,6 +521,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
   },
+  passwordInput: { minHeight: 52, borderWidth: 1, borderColor: colors.line, borderRadius: 14, color: colors.text, padding: 12, fontSize: 16, backgroundColor: colors.surface },
   reviewSummary: { marginTop: 12, padding: 12, borderRadius: 14, borderWidth: 1, borderColor: colors.line },
   backupButton: { minHeight: 48, borderRadius: 14, backgroundColor: colors.surface2, borderWidth: 1, borderColor: colors.blueStrong, marginTop: 14, padding: 12, alignItems: 'center', justifyContent: 'center' },
   policyCopy: { flex: 1 },

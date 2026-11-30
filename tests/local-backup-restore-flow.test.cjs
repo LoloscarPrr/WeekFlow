@@ -37,7 +37,8 @@ async function run(){
  assert.match(ui,/onPress=\{confirmRestore\}/);
  assert.match(ui,/prepareCoreRestore\(text, 'combined', sqliteStateStore\)/);
  assert.match(ui,/preparedRef.current === plan/);
- assert.match(ui,/exportBefore: exportAndroidBackup/);
+ assert.match(ui,/exportBefore: \(\) => secret === undefined/);
+ assert.match(ui,/requestPassword\('restore', plan\)/);
  assert.match(ui,/onPress=\{confirmUndo\}/);
  assert.match(ui,/onPress=\{confirmDiscard\}/);
  assert.match(ui,/reloadAppAsync\('WeekFlow restore committed'\)/);
