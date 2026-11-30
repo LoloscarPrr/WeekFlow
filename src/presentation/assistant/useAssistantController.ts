@@ -130,7 +130,7 @@ export function useAssistantController() {
       }
       if (weekly.weekOffset === 1 && !hasPreparedNextWeek()) {
         setPendingProposal(null);
-        setAssistantMessage('Primero prepara el horario laboral de la próxima semana en Semana. No voy a programarte hábitos o Move suponiendo siete días libres.');
+        setAssistantMessage('Primero prepara tu horario de la próxima semana en Semana para que podamos organizar tus entrenamientos y hábitos.');
         return 'answered' as const;
       }
       const dayState = loadDayState();
@@ -148,7 +148,7 @@ export function useAssistantController() {
       setPendingProposal(null);
       setPreviousConfirmedWeekly(loadConfirmedWeeklyPlanForOffset(weekly.weekOffset));
       setPendingWeekly(proposal);
-      setAssistantMessage('Esta propuesta organiza Move como pilar y Hábitos por separado. Revisa cada sesión y las advertencias antes de confirmar.');
+      setAssistantMessage('Revisa los entrenamientos y hábitos propuestos antes de confirmar tu semana.');
       return 'answered' as const;
     }
     const question = interpretAssistantQuestion(input);
@@ -198,7 +198,7 @@ export function useAssistantController() {
     // un registro de energía, comida o cambio de turno.
     if (/[¿?]/.test(input)) {
       setPendingProposal(null);
-      setAssistantMessage('No interpreté esta pregunta como un cambio. Por ahora puedo orientarte sobre tu día, entrenamiento y descanso, o consultar el estado de los pilares.');
+      setAssistantMessage('No pude identificar qué necesitas cambiar. Puedes preguntarme por tu día, entrenamiento o descanso, o pedirme que organice tu semana.');
       return 'answered' as const;
     }
 
