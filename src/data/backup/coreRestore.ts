@@ -8,7 +8,7 @@ export const RESTORE_CHECKPOINT_KEY = 'restore-checkpoint-v1';
 const CORE = ['user-profile', 'week-state', 'week-window-v1'] as const;
 const SCHEDULE_GUARDS = ['brain-confirmed-weekly-plan-v1', 'brain-confirmed-weekly-plan-next-v1',
   'move-active-session', 'move-runtime-v1', 'day-live-state'] as const;
-type Scope = 'profile' | 'schedule' | 'profile-and-schedule' | 'wellness' | 'planning-review';
+type Scope = 'profile' | 'schedule' | 'profile-and-schedule' | 'wellness' | 'planning-review' | 'combined';
 const RESTORE_KEYS: readonly string[] = [...CORE,...WELLNESS_RESTORE_KEYS,...PLANNING_RESTORE_KEYS];
 type Row = { key: string; raw: string | null };
 export type RestoreStore = {
@@ -84,6 +84,7 @@ function keysFor(scope: Scope): readonly string[] {
   if (scope === 'profile-and-schedule') return CORE;
   if (scope === 'wellness') return WELLNESS_RESTORE_KEYS;
   if (scope === 'planning-review') return PLANNING_RESTORE_KEYS;
+  if (scope === 'combined') return RESTORE_KEYS;
   throw new Error('Unsupported restore scope');
 }
 function snapshot(store: RestoreStore, keys: readonly string[]): Row[] {
@@ -97,18 +98,19 @@ function checkpointText(value: Checkpoint) {
 function restoreError(): never { throw new Error('Selected records are not eligible for core restore'); }
 
 // Explicit selection: other backup groups are reported as skipped, never silently restored.
-// The core is intentionally not wired to UI until runtime refresh and native QA are complete.
+// The UI must bind confirmation to this prepared operation and preserve a verified external backup before overwriting.
 export function prepareCoreRestore(text: string, scope: Scope, store: RestoreStore, now = new Date()) {
   const backup = parseLocalBackup(text);
-  // For wellness, restore only explicitly present groups; missing groups are never cleared.
-  const keys = keysFor(scope).filter(key => (scope !== 'wellness' && scope !== 'planning-review') || backup.entries.some(entry=>entry.key===key));
-  if (!keys.length) restoreError();
-  const needsGuards = scope !== 'profile';
+  // Optional groups absent from an export must not clear existing rows.
+  const partial = scope === 'wellness' || scope === 'planning-review' || scope === 'combined';
+  const keys = keysFor(scope).filter(key => !partial || backup.entries.some(entry=>entry.key===key));
+  if (!keys.length || (scope === 'combined' && keys.includes('week-state') !== keys.includes('week-window-v1'))) restoreError();
+  const needsGuards = !(keys.length === 1 && keys[0] === 'user-profile');
   const monday = mondayKey(now);
   const before = snapshot(store,keys);
   const allGuards = needsGuards ? snapshot(store,SCHEDULE_GUARDS) : [];
   if (allGuards.some(row => !guardClear(row)) ||
-      (scope === 'planning-review' && before.some(row => !guardClear(row))) ||
+      before.some(row => (PLANNING_RESTORE_KEYS as readonly string[]).includes(row.key) && !guardClear(row)) ||
       store.readRaw(RESTORE_CHECKPOINT_KEY) !== null) {
     throw new Error('Restore blocked by existing dependent state or pending undo');
   }
@@ -116,7 +118,7 @@ export function prepareCoreRestore(text: string, scope: Scope, store: RestoreSto
   const after = keys.map(key => {
     const item = backup.entries.find(entry => entry.key === key);
     if (!item) restoreError();
-    if (scope === 'planning-review') {
+    if ((PLANNING_RESTORE_KEYS as readonly string[]).includes(key)) {
       const rawBefore = before.find(row=>row.key===key)?.raw ?? null;
       const prepared = preparePlanningRecord(key,item.value,rawBefore===null?null:JSON.parse(rawBefore),now);
       if (!prepared) restoreError();
@@ -127,6 +129,26 @@ export function prepareCoreRestore(text: string, scope: Scope, store: RestoreSto
       : key === 'week-window-v1' ? windowValid(item.value,monday) : validWellnessRecord(key,item.value))) restoreError();
     return {key,raw:JSON.stringify(item.value)};
   });
+  if (scope === 'combined') {
+    const currentPlan = after.find(row=>row.key==='brain-confirmed-weekly-plan-v1');
+    const nextPlan = after.find(row=>row.key==='brain-confirmed-weekly-plan-next-v1');
+    const weekWindow = after.find(row=>row.key==='week-window-v1');
+    if ((currentPlan || nextPlan) && !weekWindow) restoreError();
+    const habits = after.find(row=>row.key==='habits-state');
+    const habitState: unknown = habits?.raw ? JSON.parse(habits.raw) : null;
+    const habitIds = new Set(record(habitState) && Array.isArray(habitState.habits)
+      ? habitState.habits.filter(record).map(h=>h.id) : []);
+    for (const restored of [currentPlan,nextPlan]) {
+      if (!restored?.raw) continue;
+      const value: unknown = JSON.parse(restored.raw);
+      if (!record(value) || !Array.isArray(value.slots) || !Array.isArray(value.shortfalls)) restoreError();
+      if ([...value.slots,...value.shortfalls].some(item=>!record(item)||!habitIds.has(item.habitId))) restoreError();
+    }
+    if (nextPlan && weekWindow?.raw) {
+      const anchored: unknown = JSON.parse(weekWindow.raw);
+      if (!record(anchored) || !record(anchored.next)) restoreError();
+    }
+  }
   const checkpoint: Checkpoint = {version:1,createdAt:now.toISOString(),before,after,guards};
   const raw = checkpointText(checkpoint);
   const expected = [...before,...guards,{key:RESTORE_CHECKPOINT_KEY,raw:null}];
@@ -135,8 +157,8 @@ export function prepareCoreRestore(text: string, scope: Scope, store: RestoreSto
     summary: { scope, createdAt:backup.createdAt, selectedKeys:[...keys],
       skippedKeys:backup.entries.filter(entry=>!keys.includes(entry.key)).map(entry=>entry.key),
       existingGroups:before.filter(row=>row.raw!==null).length,
-      planningRequiresReview:scope==='planning-review',
-      restoresOnlyDaySettings:scope==='planning-review' && keys.includes('day-live-state') },
+      planningRequiresReview:keys.some(key=>key.startsWith('brain-confirmed-weekly-plan')),
+      restoresOnlyDaySettings:keys.includes('day-live-state') },
     apply(confirmed: boolean, at = new Date()): Result {
       if (confirmed !== true) return 'cancelled';
       if (needsGuards && mondayKey(at) !== monday) return 'blocked';
@@ -146,10 +168,11 @@ export function prepareCoreRestore(text: string, scope: Scope, store: RestoreSto
 }
 
 // Validate the internal checkpoint before undo; never treat an imported file as a checkpoint.
-export function undoCoreRestore(store: RestoreStore, confirmed: boolean): Result {
+export function undoCoreRestore(store: RestoreStore, confirmed: boolean, expectedCheckpoint?: string): Result {
   if (confirmed !== true) return 'cancelled';
   const raw = store.readRaw(RESTORE_CHECKPOINT_KEY);
   if (raw === null || raw.length > 4_000_000) return 'blocked';
+  if (expectedCheckpoint !== undefined && raw !== expectedCheckpoint) return 'conflict';
   let cp: unknown;
   try { cp = JSON.parse(raw); } catch { return 'blocked'; }
   if (!record(cp) || !exact(cp,['version','createdAt','before','after','guards']) ||
@@ -170,14 +193,44 @@ export function undoCoreRestore(store: RestoreStore, confirmed: boolean): Result
     : keys.length===2 && keys.includes(CORE[1]) && keys.includes(CORE[2]) ? 'schedule'
     : keys.length===3 && CORE.every(key=>keys.includes(key)) ? 'profile-and-schedule'
     : keys.length>0 && keys.every(key=>(WELLNESS_RESTORE_KEYS as readonly string[]).includes(key)) ? 'wellness'
-    : keys.length>0 && keys.every(key=>(PLANNING_RESTORE_KEYS as readonly string[]).includes(key)) ? 'planning-review' : null;
+    : keys.length>0 && keys.every(key=>(PLANNING_RESTORE_KEYS as readonly string[]).includes(key)) ? 'planning-review'
+    : keys.length>0 && keys.includes('week-state')===keys.includes('week-window-v1') ? 'combined' : null;
   const expectedGuardKeys = scope==='profile' ? [] : SCHEDULE_GUARDS.filter(key=>!keys.includes(key));
   if (!scope || cp.before.length!==keys.length || cp.before.some(row=>!keys.includes(row.key)) ||
       cp.after.some(row=>row.raw===null) ||
       cp.guards.length!==expectedGuardKeys.length || cp.guards.some(row=>!(expectedGuardKeys as readonly string[]).includes(row.key)||!guardClear(row)) ||
-      (scope==='planning-review' && cp.before.some(row=>!guardClear(row)))) return 'blocked';
+      cp.before.some(row=>(PLANNING_RESTORE_KEYS as readonly string[]).includes(row.key)&&!guardClear(row))) return 'blocked';
   return store.compareAndSwapRawBatch(
     [...cp.after,...cp.guards,{key:RESTORE_CHECKPOINT_KEY,raw}],
     [...cp.before,{key:RESTORE_CHECKPOINT_KEY,raw:null}],
   ) ? 'undone' : 'conflict';
+}
+
+// A previous checkpoint can be kept until the user explicitly accepts losing
+// the undo option. Capture the exact checkpoint for the confirmation dialog;
+// never remove a replacement checkpoint created after that dialog.
+export function prepareCheckpointDiscard(store: RestoreStore) {
+  const raw = store.readRaw(RESTORE_CHECKPOINT_KEY);
+  return {
+    available: raw !== null,
+    discard(confirmed: boolean): 'discarded' | 'cancelled' | 'blocked' | 'conflict' {
+      if (confirmed !== true) return 'cancelled';
+      if (raw === null) return 'blocked';
+      return store.compareAndSwapRawBatch(
+        [{key:RESTORE_CHECKPOINT_KEY,raw}],
+        [{key:RESTORE_CHECKPOINT_KEY,raw:null}],
+      ) ? 'discarded' : 'conflict';
+    },
+  };
+}
+
+export function prepareCheckpointUndo(store: RestoreStore) {
+  const raw = store.readRaw(RESTORE_CHECKPOINT_KEY);
+  return {
+    available: raw !== null,
+    undo(confirmed: boolean): Result {
+      if (confirmed !== true) return 'cancelled';
+      return raw === null ? 'blocked' : undoCoreRestore(store,true,raw);
+    },
+  };
 }

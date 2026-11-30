@@ -51,10 +51,17 @@ async function run() {
   assert.equal(calls.at(-1),'cleanup');
   assert.equal((await reviewBackupWithPort({...port,removeScratch:async()=>{throw Error('denied');}})).status,'cleanup-failed');
   assert.equal((await reviewBackupWithPort({...port,read:async()=> 'x'.repeat(format.BACKUP_MAX_CHARS+1)})).status,'too-large');
+  let inspected=null;
+  result=await reviewBackupWithPort(port,value=>{assert.equal(calls.at(-1),'cleanup');inspected=value;});
+  assert.equal(result.status,'preview');
+  assert.equal(inspected,text);
+  inspected=null;
+  assert.equal((await reviewBackupWithPort({...port,removeScratch:async()=>{throw Error('denied');}},value=>{inspected=value;})).status,'cleanup-failed');
+  assert.equal(inspected,null);
   const ui=fs.readFileSync('app/privacy.tsx','utf8');
   assert.match(ui,/Revisar archivo de respaldo/);
   assert.match(ui,/No se ha modificado tu información/);
-  assert.match(ui,/Restaurar respaldo: aún no disponible/);
+  assert.match(ui,/Revisa un archivo compatible para habilitar la restauración./);
   assert.doesNotMatch(fs.readFileSync('src/data/backup/reviewBackup.ts','utf8'),/SQLiteStateStore|\.writeBatch\(|fetch\(/);
   console.log('Backup read-only inspection and cleanup tests passed.');
 }

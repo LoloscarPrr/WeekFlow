@@ -1,8 +1,10 @@
-import { useRef, useState } from 'react';
-import { router } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
+import { reloadAppAsync } from 'expo';
+import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Alert,
+  Modal,
   Platform,
   Linking,
   Pressable,
@@ -14,6 +16,10 @@ import {
 } from 'react-native';
 import { exportAndroidBackup } from '@/src/data/backup/exportBackup';
 import { reviewAndroidBackup } from '@/src/data/backup/reviewBackup';
+import { prepareCoreRestore, prepareCheckpointDiscard, prepareCheckpointUndo, RESTORE_CHECKPOINT_KEY } from '@/src/data/backup/coreRestore';
+import { executePreparedRestore, executePreparedUndo, type RestoreOutcome } from '@/src/data/backup/restoreFlow';
+import { sqliteStateStore } from '@/src/data/local/sqlite/SQLiteStateStore';
+import { syncLivePlanReminders } from '@/src/services/notifications';
 import { Brand } from '@/src/components/Brand';
 import {
   crashReportingConsentEnabled,
@@ -32,6 +38,26 @@ export default function PrivacyScreen() {
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const backupLock = useRef(false);
+  const active = useRef(false);
+  const preparedRef = useRef<ReturnType<typeof prepareCoreRestore> | null>(null);
+  const [eligible, setEligible] = useState(false);
+  const [checkpointAvailable, setCheckpointAvailable] = useState(false);
+  const [committed, setCommitted] = useState(false);
+  const [reloadReady, setReloadReady] = useState(false);
+  const [remindersPending, setRemindersPending] = useState(false);
+  const [restartError, setRestartError] = useState(false);
+  const refreshCheckpoint = useCallback(() => {
+    try { setCheckpointAvailable(sqliteStateStore.readRaw(RESTORE_CHECKPOINT_KEY) !== null); }
+    catch { setCheckpointAvailable(false); }
+  }, []);
+  useFocusEffect(useCallback(() => {
+    active.current = true;
+    preparedRef.current = null;
+    setEligible(false);
+    setReviewSummary(null);
+    refreshCheckpoint();
+    return () => { active.current = false; preparedRef.current = null; };
+  }, [refreshCheckpoint]));
   const [backupBusy, setBackupBusy] = useState(false);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewSummary, setReviewSummary] = useState<{ createdAt: string; recordCount: number; version: number } | null>(null);
@@ -44,6 +70,8 @@ export default function PrivacyScreen() {
     setBackupBusy(true);
     setBackupFeedback(null);
     setReviewSummary(null);
+    preparedRef.current = null;
+    setEligible(false);
     try {
       const result = await exportAndroidBackup();
       setBackupFeedback(result.status === 'saved'
@@ -67,12 +95,21 @@ export default function PrivacyScreen() {
     setReviewBusy(true);
     setBackupFeedback(null);
     setReviewSummary(null);
+    setEligible(false);
+    preparedRef.current = null;
     try {
-      const result = await reviewAndroidBackup();
+      const result = await reviewAndroidBackup(text => {
+        if (!active.current) return;
+        try { preparedRef.current = prepareCoreRestore(text, 'combined', sqliteStateStore); }
+        catch { preparedRef.current = null; }
+      });
+      if (!active.current) return;
       if (result.status === 'preview') {
         const { createdAt, recordCount, version } = result.preview;
         setReviewSummary({ createdAt, recordCount, version });
-        setBackupFeedback('Formato reconocido. Aún falta validar cada registro para permitir la restauración.');
+        const plan = preparedRef.current;
+        setEligible(plan !== null);
+        setBackupFeedback(plan ? 'Respaldo compatible con los datos y la semana actuales. Revisa antes de restaurar.' : 'Formato reconocido, pero no es posible restaurarlo en el contexto actual. Revisa la fecha, los registros activos o la copia pendiente de reversión.');
       } else {
         setBackupFeedback(result.status === 'cancelled' ? 'Revisión cancelada.'
           : result.status === 'too-large' ? 'No se pudo comprobar un tamaño de archivo compatible.'
@@ -89,10 +126,114 @@ export default function PrivacyScreen() {
     }
   }
 
+  function showOutcome(result: RestoreOutcome) {
+    if (result.status === 'applied' || result.status === 'undone') {
+      preparedRef.current = null;
+      setEligible(false);
+      setReviewSummary(null);
+      setRemindersPending(result.remindersPending);
+      setReloadReady(true);
+      return;
+    }
+    setBackupFeedback(result.status === 'conflict'
+      ? 'Los datos cambiaron. No se aplicó ninguna modificación. Revisa nuevamente.'
+      : result.status === 'backup-failed'
+      ? 'No se pudo guardar y verificar la copia previa. No se restauraron datos. Si quedó un archivo incompleto, elimínalo desde el gestor de archivos.'
+      : result.status === 'cancelled'
+      ? 'Operación cancelada. No se restauraron datos.'
+      : 'No se pudo completar la operación. Revisa los registros activos y la fecha del respaldo.');
+  }
+
+  function beginCommitted() {
+    setCommitted(true);
+    setReloadReady(false);
+    setRestartError(false);
+  }
+
+  async function runRestore(plan: ReturnType<typeof prepareCoreRestore>) {
+    if (backupLock.current || !active.current || preparedRef.current !== plan) return;
+    backupLock.current = true;
+    setBackupBusy(true);
+    setBackupFeedback(null);
+    try {
+      const result = await executePreparedRestore(plan, true, {
+        stillActive: () => active.current && preparedRef.current === plan,
+        exportBefore: exportAndroidBackup,
+        reconcile: () => syncLivePlanReminders(),
+        onCommitted: beginCommitted,
+      });
+      showOutcome(result);
+    } finally {
+      preparedRef.current = null;
+      setEligible(false);
+      refreshCheckpoint();
+      backupLock.current = false;
+      setBackupBusy(false);
+    }
+  }
+
+  function confirmRestore() {
+    const plan = preparedRef.current;
+    if (!plan || backupLock.current || !active.current) return;
+    Alert.alert('Restaurar respaldo',
+      'Se reemplazarán los grupos incluidos del archivo. Verifica que sea tu respaldo. Los planes de Brain necesitarán reconfirmación y se conservará tu energía actual. Si existen datos que reemplazar, deberás guardar una copia previa. Después tendrás que reiniciar WeekFlow.',
+      [{ text: 'Cancelar', style: 'cancel' }, { text: 'Restaurar', style: 'destructive', onPress: () => { void runRestore(plan); } }]);
+  }
+
+  function confirmUndo() {
+    if (backupLock.current || !active.current) return;
+    try {
+      const undo = prepareCheckpointUndo(sqliteStateStore);
+      if (!undo.available) { refreshCheckpoint(); return; }
+      Alert.alert('Deshacer restauración',
+        'Se recuperará la copia local anterior si los registros no han cambiado. Tendrás que reiniciar WeekFlow.',
+        [{ text: 'Cancelar', style: 'cancel' }, { text: 'Deshacer', style: 'destructive', onPress: () => {
+          if (backupLock.current || !active.current) return;
+          backupLock.current = true;
+          setBackupBusy(true);
+          void executePreparedUndo(undo, true, { stillActive: () => active.current, reconcile: () => syncLivePlanReminders(), onCommitted: beginCommitted })
+            .then(showOutcome).finally(() => {
+              preparedRef.current = null;
+              setEligible(false);
+              refreshCheckpoint();
+              backupLock.current = false;
+              setBackupBusy(false);
+            });
+        } }]);
+    } catch { setBackupFeedback('No se pudo comprobar la copia de reversión.'); }
+  }
+
+  function confirmDiscard() {
+    if (backupLock.current || !active.current) return;
+    try {
+      const pending = prepareCheckpointDiscard(sqliteStateStore);
+      if (!pending.available) { refreshCheckpoint(); return; }
+      Alert.alert('Conservar datos restaurados',
+        'Eliminarás solamente la copia de reversión interna. Ya no podrás deshacer esa restauración desde WeekFlow.',
+        [{ text: 'Cancelar', style: 'cancel' }, { text: 'Aceptar definitivamente', style: 'destructive', onPress: () => {
+          if (!active.current || backupLock.current) return;
+          try {
+            const result = pending.discard(true);
+            setBackupFeedback(result === 'discarded' ? 'Datos actuales conservados. Copia de reversión eliminada.' : 'La copia cambió. No se eliminó nada.');
+          } catch { setBackupFeedback('No se pudo eliminar la copia de reversión.'); }
+          preparedRef.current = null;
+          setEligible(false);
+          refreshCheckpoint();
+        } }]);
+    } catch { setBackupFeedback('No se pudo comprobar la copia de reversión.'); }
+  }
+
+  async function restartAfterRestore() {
+    if (!reloadReady) return;
+    setRestartError(false);
+    try { await reloadAppAsync('WeekFlow restore committed'); }
+    catch { setRestartError(true); }
+  }
+
   function confirmBackup() {
     if (backupLock.current || !backupSupported) return;
     Alert.alert('Guardar respaldo sin cifrar',
-      'El archivo contiene datos personales legibles. Elige una carpeta privada. Si seleccionas un proveedor de nube, este puede sincronizarlo. WeekFlow no podrá restaurar este archivo todavía.',
+      'El archivo contiene datos personales legibles. Elige una carpeta privada. Si seleccionas un proveedor de nube, este puede sincronizarlo. La restauración requiere que el archivo sea compatible con el contexto actual.',
       [{ text: 'Cancelar', style: 'cancel' }, { text: 'Elegir carpeta', onPress: () => { void saveBackup(); } }]);
   }
 
@@ -121,6 +262,17 @@ export default function PrivacyScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
+      <Modal visible={committed} animationType="fade" onRequestClose={() => {}}>
+        <SafeAreaView style={[styles.safe, { justifyContent: 'center', padding: 24, gap: 16 }]}>
+          <Text style={styles.title}>Datos guardados</Text>
+          <Text style={styles.cardBody}>{reloadReady ? 'Reinicia WeekFlow para recargar la información.' : 'Actualizando los recordatorios…'}</Text>
+          {remindersPending ? <Text style={styles.cardBody}>No se pudo completar la actualización de recordatorios. Compruébalos después de reiniciar.</Text> : null}
+          {restartError ? <Text style={styles.cardBody}>Cierra completamente WeekFlow y vuelve a abrirlo para recargar tus datos.</Text> : null}
+          <Pressable accessibilityRole="button" disabled={!reloadReady} style={[styles.backupButton,!reloadReady && { opacity: 0.5 }]} onPress={() => { void restartAfterRestore(); }}>
+            <Text style={styles.policyTitle}>Reiniciar WeekFlow</Text>
+          </Pressable>
+        </SafeAreaView>
+      </Modal>
       <ScrollView
         contentContainerStyle={[styles.content, { paddingBottom: 100 + insets.bottom }]}
       >
@@ -169,7 +321,24 @@ export default function PrivacyScreen() {
               <Text style={styles.cardBody}>No se ha modificado tu información.</Text>
             </View>
           ) : null}
-          <Text style={styles.cardBody}>Restaurar respaldo: aún no disponible.</Text>
+          {eligible && reviewSummary ? (
+            <Pressable accessibilityRole="button" disabled={backupBusy || !backupSupported}
+              style={[styles.backupButton, backupBusy && { opacity: 0.5 }]} onPress={confirmRestore}>
+              <Text style={styles.policyTitle}>Restaurar respaldo</Text>
+            </Pressable>
+          ) : <Text style={styles.cardBody}>Revisa un archivo compatible para habilitar la restauración.</Text>}
+          {checkpointAvailable ? (
+            <View style={styles.reviewSummary}>
+              <Text style={styles.cardTitle}>Restauración pendiente de aceptación</Text>
+              <Text style={styles.cardBody}>Puedes intentar deshacerla si los registros no han cambiado o conservar los datos actuales y eliminar la copia de reversión.</Text>
+              <Pressable accessibilityRole="button" disabled={backupBusy} style={styles.backupButton} onPress={confirmUndo}>
+                <Text style={styles.policyTitle}>Deshacer restauración</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" disabled={backupBusy} style={styles.backupButton} onPress={confirmDiscard}>
+                <Text style={styles.policyTitle}>Conservar datos restaurados</Text>
+              </Pressable>
+            </View>
+          ) : null}
           {!backupSupported ? <Text style={styles.cardBody}>Disponible en Android 11 o superior.</Text> : null}
           {backupFeedback ? <Text accessibilityLiveRegion="polite" style={styles.feedback}>{backupFeedback}</Text> : null}
         </View>
