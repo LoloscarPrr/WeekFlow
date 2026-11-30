@@ -18,7 +18,7 @@ assert.match(player, /upcoming\.circuit\.map/, 'next circuit items visible');
 assert.match(player, /resting \? advanceToNextExercise : completeCurrentExercise/,
   'rest skip and workout completion remain wired as before');
 assert.match(player, /onPress=\{togglePause\}/, 'pause action unchanged');
-assert.match(player, /onPress=\{switchExercise\}/, 'exercise swap action unchanged');
+assert.match(player, /if \(!switchExercise\(\)\) Alert\.alert/, 'exercise swap remains wired and explains unavailable alternatives');
 assert.doesNotMatch(player, /Math\.min\(currentStepIndex \+ 1, routine\.steps\.length - 1\)/,
   'must not invent a next step on the final exercise');
 
