@@ -131,7 +131,7 @@ const planning = load('src/data/backup/planningRestoreValidation.ts', name => {
   if (name.endsWith('/muscles')) return muscles;
   throw Error('unexpected import '+name);
 });
-const { prepareCoreRestore, undoCoreRestore, RESTORE_CHECKPOINT_KEY } =
+const { prepareCoreRestore, undoCoreRestore, RESTORE_CHECKPOINT_KEY, prepareCheckpointDiscard } =
   load('src/data/backup/coreRestore.ts', name => {
     if (name === './localBackup') return format;
     if (name === './wellnessRestoreValidation') return wellness;
@@ -340,3 +340,64 @@ assert.equal(liveBrain.loadConfirmedWeeklyPlan(),null);
 assert.equal(liveBrain.confirmedWeekNeedsReview(0),true);
 assert.ok(store.readRaw(currentPlanKey));
 console.log('Planning restore and non-actionable imported Brain plan tests passed (mock native database).');
+
+rows.clear();
+// A single backup with all sixteen groups, restored atomically.
+const combinedSource = [...source.filter(r=>r.key!=='food-history').map(row=>row.key==='week-window-v1' ? {...row,value:{...row.value,next:{weekStart:windowApi.addWeek(window.currentMonday),week}}}:row), ...wellnessSource, ...planningSource];
+assert.equal(new Set(combinedSource.map(r=>r.key)).size,16);
+const combinedBackup = format.createLocalBackup(combinedSource,now);
+store.write('user-profile',{name:'Before combined',scheduleName:''});
+store.write('notification-preferences',{enabled:false});
+plan=prepareCoreRestore(combinedBackup,'combined',store,now);
+assert.equal(plan.summary.selectedKeys.length,16);
+assert.equal(plan.summary.skippedKeys.length,0);
+assert.equal(plan.summary.planningRequiresReview,true);
+assert.equal(plan.summary.restoresOnlyDaySettings,true);
+failKey=RESTORE_CHECKPOINT_KEY;
+assert.throws(()=>plan.apply(true,now),/simulated write failure/);
+assert.equal(store.readRaw('week-state'),null);
+assert.equal(store.readRaw('food-history'),null);
+assert.equal(store.read('user-profile').name,'Before combined');
+assert.equal(store.readRaw(RESTORE_CHECKPOINT_KEY),null);
+failKey=null;
+assert.equal(plan.apply(true,now),'applied');
+assert.equal(store.read('food-pantry')[0].key,'arroz');
+assert.equal(store.read(currentPlanKey).workScheduleSignature,planning.RESTORED_PLAN_REVIEW_SIGNATURE);
+assert.equal(store.read(dayKey).actualExit,null);
+assert.equal(store.read(dayKey).energy,'bien');
+assert.equal(store.read('notification-preferences').enabled,false);
+assert.equal(undoCoreRestore(store,true),'undone');
+assert.equal(store.read('user-profile').name,'Before combined');
+assert.equal(store.readRaw('food-history'),null);
+assert.equal(store.readRaw(currentPlanKey),null);
+assert.throws(()=>prepareCoreRestore(format.createLocalBackup([source[1]],now),'combined',store,now),/not eligible/);
+assert.throws(()=>prepareCoreRestore(format.createLocalBackup([planningSource[1]],now),'combined',store,now),/not eligible/);
+const withoutNext=JSON.parse(JSON.stringify(combinedSource)).map(row=>row.key==='week-window-v1'?{...row,value:{...row.value,next:null}}:row);
+assert.throws(()=>prepareCoreRestore(format.createLocalBackup(withoutNext,now),'combined',store,now),/not eligible/);
+const anchoredNext=combinedSource.map(row=>row.key==='week-window-v1'
+ ? {...row,value:{...row.value,next:{weekStart:windowApi.addWeek(window.currentMonday),week}}}:row);
+const all=format.createLocalBackup(anchoredNext,now);
+plan=prepareCoreRestore(all,'combined',store,now);
+assert.equal(plan.apply(false,now),'cancelled');
+assert.equal(plan.apply(true,now),'applied');
+const discard=prepareCheckpointDiscard(store);
+assert.equal(discard.available,true);
+assert.equal(discard.discard(false),'cancelled');
+assert.ok(store.readRaw(RESTORE_CHECKPOINT_KEY));
+store.write('user-profile',{name:'Accepted edit',scheduleName:''});
+assert.equal(undoCoreRestore(store,true),'conflict');
+assert.equal(discard.discard(true),'discarded');
+assert.equal(store.read('user-profile').name,'Accepted edit');
+assert.equal(undoCoreRestore(store,true),'blocked');
+rows.clear();
+const one=format.createLocalBackup([source[0]],now);
+plan=prepareCoreRestore(one,'combined',store,now);
+assert.equal(plan.apply(true,now),'applied');
+const staleDiscard=prepareCheckpointDiscard(store);
+assert.equal(undoCoreRestore(store,true),'undone');
+plan=prepareCoreRestore(one,'combined',store,new Date(now.getTime()+1000));
+assert.equal(plan.apply(true,now),'applied');
+assert.equal(staleDiscard.discard(true),'conflict');
+assert.equal(undoCoreRestore(store,true),'undone');
+assert.equal(store.readRaw('user-profile'),null);
+console.log('Combined backup restore, checkpoint discard and stale confirmation tests passed (mock native database).');
