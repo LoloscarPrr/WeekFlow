@@ -362,7 +362,7 @@ export default function PrivacyScreen() {
           <Text style={styles.cardTitle}>Respaldo y restauración</Text>
           <Text style={styles.cardBody}>
             Guarda una copia de tus horarios, hábitos, preferencias e historiales disponibles.
-            No incluye tu cuenta ni los permisos del teléfono. Los nuevos respaldos se cifran con una contraseña propia. Los archivos antiguos sin cifrar siguen siendo legibles.
+            No incluye tus credenciales de acceso ni los permisos del teléfono. Los nuevos respaldos se cifran con una contraseña propia. Los archivos antiguos sin cifrar siguen siendo legibles.
           </Text>
           <Pressable accessibilityRole="button" accessibilityState={{ disabled: backupBusy || !backupSupported, busy: backupBusy }}
             disabled={backupBusy || !backupSupported} style={[styles.backupButton, (backupBusy || !backupSupported) && { opacity: 0.5 }]}
@@ -383,7 +383,7 @@ export default function PrivacyScreen() {
             <View style={styles.reviewSummary}>
               <Text accessibilityRole="header" style={styles.cardTitle}>Vista previa</Text>
               <Text style={styles.cardBody}>Creado: {new Date(reviewSummary.createdAt).toLocaleString()}</Text>
-              <Text style={styles.cardBody}>Incluye {reviewSummary.recordCount} conjuntos de datos</Text>
+              <Text style={styles.cardBody}>{eligible ? 'Listo para revisar y confirmar la restauración.' : 'Archivo leído. Aún no se puede restaurar.'}</Text>
               <Text style={styles.cardBody}>No se ha modificado tu información.</Text>
             </View>
           ) : null}
