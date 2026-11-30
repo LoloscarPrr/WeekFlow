@@ -212,7 +212,7 @@ assert.equal(undoCoreRestore(store,true),'conflict');
 assert.equal(store.read('user-profile').name,'New edit');
 assert.ok(store.readRaw(RESTORE_CHECKPOINT_KEY));
 assert.throws(()=>store.compareAndSwapRawBatch([], [{key:'unexpected',raw:'1'}]),{name:'LocalDataIntegrityError'});
-assert.match(fs.readFileSync('app/privacy.tsx','utf8'),/Restaurar respaldo: aún no disponible/);
+assert.match(fs.readFileSync('app/privacy.tsx','utf8'),/Revisa un archivo compatible para habilitar la restauración./);
 console.log('Core restore and undo transaction tests passed (mock native database).');
 
 rows.clear();
@@ -372,6 +372,8 @@ assert.equal(store.readRaw('food-history'),null);
 assert.equal(store.readRaw(currentPlanKey),null);
 assert.throws(()=>prepareCoreRestore(format.createLocalBackup([source[1]],now),'combined',store,now),/not eligible/);
 assert.throws(()=>prepareCoreRestore(format.createLocalBackup([planningSource[1]],now),'combined',store,now),/not eligible/);
+const orphan=combinedSource.map(row=>row.key==='habits-state'?{...row,value:{habits:[],completions:[]}}:row);
+assert.throws(()=>prepareCoreRestore(format.createLocalBackup(orphan,now),'combined',store,now),/not eligible/);
 const withoutNext=JSON.parse(JSON.stringify(combinedSource)).map(row=>row.key==='week-window-v1'?{...row,value:{...row.value,next:null}}:row);
 assert.throws(()=>prepareCoreRestore(format.createLocalBackup(withoutNext,now),'combined',store,now),/not eligible/);
 const anchoredNext=combinedSource.map(row=>row.key==='week-window-v1'
