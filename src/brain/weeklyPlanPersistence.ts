@@ -1,3 +1,4 @@
+import { RESTORED_PLAN_REVIEW_SIGNATURE } from '../data/backup/planningRestoreValidation';
 import { loadDailyEnergy } from './energyHistory';
 import { sqliteStateStore } from '../data/local/sqlite/SQLiteStateStore';
 import { loadWeekState, loadWeekStateForOffset, loadPreviousWeekState, hasPreparedNextWeek, loadDayState, loadMovePreferences, loadMoveHistory } from '../state/persistence';
@@ -75,6 +76,8 @@ function planForOffset(offset: 0 | 1): ConfirmedWeeklyPlan | null {
   const expected = offset === 0 ? mondayOf(new Date()) : nextMondayKey(new Date());
   const saved = readPlan(offset === 0 ? KEY : NEXT_KEY);
   if (!saved || saved.weekStart !== expected) return null;
+  // Imported plans must be recalculated and confirmed, regardless of schedule similarity.
+  if (saved.workScheduleSignature === RESTORED_PLAN_REVIEW_SIGNATURE) return null;
   // A legacy next-week confirmation against the old repeating roster must
   // not remain actionable until the user actually prepares that dated roster.
   if (offset === 1 && !hasPreparedNextWeek()) return null;
@@ -93,6 +96,7 @@ export function confirmedWeekNeedsReview(offset: 0 | 1): boolean {
   syncConfirmedWeekKeys();
   const saved = readPlan(offset === 0 ? KEY : NEXT_KEY);
   const expected = offset === 0 ? mondayOf(new Date()) : nextMondayKey(new Date());
+  if (saved?.weekStart === expected && saved.workScheduleSignature === RESTORED_PLAN_REVIEW_SIGNATURE) return true;
   return Boolean(saved && saved.weekStart === expected
     && saved.workScheduleSignature
     && saved.workScheduleSignature !== weekScheduleSignature(
