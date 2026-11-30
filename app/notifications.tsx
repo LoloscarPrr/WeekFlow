@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { requestClosedAppPushTest } from '@/src/notifications/remotePushTest';
 import { AppState } from 'react-native';
 import { openExactAlarmPermissionSettings, offerExactAlarmAccessIfNeeded } from '@/src/notifications/exactAlarmPermission';
@@ -66,6 +66,7 @@ export default function NotificationPreferencesScreen() {
 
   const [diagnostics, setDiagnostics] = useState<NotificationDeliveryDiagnostics | null>(null);
   const [checkingDiagnostics, setCheckingDiagnostics] = useState(false);
+  const changeSequence = useRef(0);
 
   async function refreshDiagnostics() {
     setCheckingDiagnostics(true);
@@ -93,7 +94,7 @@ export default function NotificationPreferencesScreen() {
       if (result === 'app-details') {
         setStatus('Android abrió los detalles de WeekFlow: busca «Otros permisos» o «Alarmas y recordatorios».');
       } else if (result === 'unavailable') {
-        setStatus('No fue posible abrir el acceso especial desde WeekFlow. Revisa los ajustes de Xiaomi.');
+        setStatus('No pudimos abrir ese permiso. Revisa los ajustes del teléfono.');
         await Linking.openSettings();
       } else if (result === 'not-needed') {
         setStatus('En esta versión de Android no se requiere un permiso especial para las alarmas exactas.');
@@ -108,6 +109,7 @@ export default function NotificationPreferencesScreen() {
   }
 
   async function testNotification() {
+    if (!preferences.enabled) return;
     setCheckingDiagnostics(true);
     try {
       await scheduleWeekFlowNotificationTest();
@@ -122,6 +124,7 @@ export default function NotificationPreferencesScreen() {
 
 
   async function testRemotePush() {
+    if (!__DEV__) return;
     setCheckingDiagnostics(true);
     try {
       const at = await requestClosedAppPushTest();
@@ -134,6 +137,7 @@ export default function NotificationPreferencesScreen() {
   }
 
   async function testLongIdle() {
+    if (!__DEV__) return;
     setCheckingDiagnostics(true);
     try {
       const at = await scheduleWeekFlowLongIdleTest();
@@ -147,28 +151,30 @@ export default function NotificationPreferencesScreen() {
   }
 
   function apply(next: NotificationPreferences) {
+    const sequence = ++changeSequence.current;
     const saved = saveNotificationPreferences(next);
     setPreferences(saved);
     setRestProtectionLabel(protectedWindowLabel());
-    setStatus(saved.enabled ? 'Actualizando recordatorios…' : 'Recordatorios de WeekFlow apagados.');
+    setStatus('Actualizando recordatorios…');
 
     void syncLivePlanReminders()
       .then(async () => {
         const current = await getNotificationDeliveryDiagnostics();
+        if (sequence !== changeSequence.current) return;
         setDiagnostics(current);
         if (!saved.enabled) {
-          setStatus('Recordatorios de WeekFlow apagados.');
+          setStatus(current.scheduledManagedCount === 0 ? 'Recordatorios desactivados.' : 'Todavía hay avisos pendientes. Intenta actualizar el estado.');
         } else if (!current.permissionGranted || current.channelEnabled === false) {
           setStatus('Android está bloqueando notificaciones o el canal de recordatorios.');
         } else {
-          setStatus(`${current.scheduledManagedCount} recordatorios activos registrados en Android. Esto no garantiza que el teléfono los entregue.`);
+          setStatus(current.scheduledManagedCount > 0 ? 'Tus próximos recordatorios están programados. Android puede retrasarlos.' : 'No hay recordatorios programados en este momento.');
         }
       })
       .catch(() => {
-        setStatus('Preferencias guardadas, pero no pudimos verificar los avisos del sistema.');
+        if (sequence === changeSequence.current) setStatus('Guardamos tus preferencias, pero no pudimos comprobar los recordatorios.');
       })
       .finally(() => {
-        if (saved.enabled) void offerExactAlarmAccessIfNeeded();
+        if (sequence === changeSequence.current && saved.enabled) void offerExactAlarmAccessIfNeeded();
       });
   }
 
@@ -207,12 +213,12 @@ export default function NotificationPreferencesScreen() {
                 ? '✓ Acceso especial permitido'
                 : diagnostics?.exactAlarmPermission === 'blocked'
                   ? 'Acceso especial pendiente'
-                  : 'Comprobando acceso especial'}
+                  : diagnostics?.exactAlarmPermission === 'unavailable' ? 'No pudimos comprobar el permiso' : 'Comprobando permiso…'}
             </Text>
             <Text style={styles.permissionHelp}>
-              Android controla por separado los avisos normales y las alarmas con hora. WeekFlow necesita que autorices este acceso para mejorar su puntualidad.
+              Permite las alarmas con hora para mejorar la puntualidad de tus recordatorios. Android puede retrasar algunos avisos.
             </Text>
-            {diagnostics?.exactAlarmPermission !== 'allowed' ? (
+            {diagnostics?.exactAlarmPermission === 'blocked' ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Revisar alarmas exactas y abrir el permiso especial de Android"
@@ -265,6 +271,16 @@ export default function NotificationPreferencesScreen() {
         </View>
 
         <View style={styles.statusCard}>
+          <Text style={styles.statusTitle}>ESTADO DE TUS RECORDATORIOS</Text>
+          <Text style={styles.statusBody}>{!preferences.enabled ? 'Desactivados por ti.' : !diagnostics ? 'Estado pendiente de comprobar.' : !diagnostics.permissionGranted ? 'Permite las notificaciones en los ajustes de tu teléfono.' : diagnostics.channelEnabled === false ? 'Los avisos de WeekFlow están bloqueados o aún no disponibles en Android.' : 'Permiso de notificaciones disponible.'}</Text>
+          {preferences.enabled && diagnostics?.exactAlarmPermission === 'blocked' ? <Text style={styles.statusWarning}>Los recordatorios con hora pueden retrasarse si no permites las alarmas exactas.</Text> : null}
+          {preferences.enabled && diagnostics?.exactAlarmPermission === 'unavailable' ? <Text style={styles.statusBody}>No pudimos comprobar el permiso de alarmas con hora.</Text> : null}
+          <Text style={styles.statusBody}>Si no recibes avisos, revisa los permisos y las restricciones de batería de tu teléfono.</Text>
+          <Pressable style={styles.diagnosticButton} disabled={checkingDiagnostics || !preferences.enabled} onPress={() => void testNotification()} accessibilityRole="button" accessibilityLabel="Probar notificación en cinco segundos">
+            <Text style={styles.diagnosticButtonText}>Probar notificación en 5 segundos</Text>
+          </Pressable>
+          {__DEV__ ? (
+            <View>
           <Text style={styles.statusTitle}>DIAGNÓSTICO DE ANDROID</Text>
           <Text style={styles.statusBody}>WeekFlow: {diagnostics ? (diagnostics.appEnabled ? 'activado' : 'apagado') : 'comprobando…'}</Text>
           <Text style={styles.statusBody}>Permiso de notificaciones: {diagnostics ? (diagnostics.permissionGranted ? 'permitido' : 'bloqueado') : 'comprobando…'}</Text>
@@ -273,16 +289,6 @@ export default function NotificationPreferencesScreen() {
           <Text style={styles.statusBody}>Recordatorios pendientes en Android: {diagnostics?.scheduledManagedCount ?? '—'}</Text>
           <Text style={styles.statusBody}>Antes de la última sincronización: {diagnostics?.beforeLastSyncManagedCount ?? '—'} avisos pendientes</Text>
           <Text style={styles.statusBody}>Última revisión: {diagnostics?.lastSyncAt ? new Date(diagnostics.lastSyncAt).toLocaleString('es-CL') : 'Sin datos en esta sesión'}</Text>
-          {diagnostics?.exactAlarmPermission === 'blocked' ? (
-            <Text style={styles.statusWarning}>Android no ha permitido programar alarmas exactas. Los recordatorios con hora pueden retrasarse.</Text>
-          ) : null}
-          {diagnostics?.exactAlarmPermission === 'unavailable' ? (
-            <Text style={styles.statusBody}>No se pudo comprobar el permiso especial en este dispositivo. Los avisos pendientes no confirman su entrega.</Text>
-          ) : null}
-          <Text style={styles.statusBody}>«Alarmas y recordatorios» es un permiso distinto de Notificaciones. En Xiaomi también puedes revisar batería «Sin restricciones». Android puede retrasar alarmas durante el reposo.</Text>
-          <Pressable style={styles.diagnosticButton} disabled={checkingDiagnostics} onPress={() => void testNotification()} accessibilityRole="button" accessibilityLabel="Probar notificación en cinco segundos">
-            <Text style={styles.diagnosticButtonText}>Probar notificación en 5 segundos</Text>
-          </Pressable>
           <Pressable style={styles.diagnosticLink} disabled={checkingDiagnostics} onPress={() => void testLongIdle()} accessibilityRole="button" accessibilityLabel="Probar alarma de agenda después de 24 horas">
             <Text style={styles.diagnosticButtonText}>Probar alarma con fecha en 24 horas</Text>
           </Pressable>
@@ -290,8 +296,10 @@ export default function NotificationPreferencesScreen() {
           <Pressable style={styles.diagnosticLink} disabled={checkingDiagnostics || !preferences.enabled} onPress={() => void testRemotePush()} accessibilityRole="button">
             <Text style={styles.diagnosticButtonText}>Probar push con WeekFlow cerrada (15 s)</Text>
           </Pressable>
+            </View>
+          ) : null}
           <Pressable style={styles.diagnosticLink} disabled={checkingDiagnostics} onPress={() => void refreshDiagnostics()} accessibilityRole="button">
-            <Text style={styles.diagnosticButtonText}>Actualizar diagnóstico</Text>
+            <Text style={styles.diagnosticButtonText}>Comprobar estado</Text>
           </Pressable>
           <Pressable style={styles.diagnosticLink} onPress={() => void Linking.openSettings()} accessibilityRole="button">
             <Text style={styles.diagnosticButtonText}>Abrir ajustes de la app</Text>
