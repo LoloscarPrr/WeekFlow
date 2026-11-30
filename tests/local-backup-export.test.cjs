@@ -44,7 +44,7 @@ async function run() {
   assert.equal(r.status,'partial');
   const screen=fs.readFileSync('app/privacy.tsx','utf8');
   assert.match(screen,/Guardar respaldo sin cifrar/);
-  assert.match(screen,/Restaurar respaldo: aún no disponible/);
+  assert.match(screen,/Revisa un archivo compatible para habilitar la restauración./);
   assert.match(screen,/backupLock.current/);
   assert.match(screen,/onPress=\{confirmBackup\}/);
   console.log('Local backup export cancellation, readback and failure cleanup tests passed.');
