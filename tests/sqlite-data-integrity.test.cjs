@@ -111,9 +111,24 @@ const windowApi = load('src/domain/services/weekWindow.ts', name => {
   if (name === './calendarDate') return calendar;
   throw Error('unexpected import '+name);
 });
+const categories = load('src/habits/categories.ts', () => { throw Error('unexpected import'); });
+const muscles = load('src/move/muscles.ts', () => { throw Error('unexpected import'); });
+const pantry = load('src/food/pantry.ts', () => { throw Error('unexpected import'); });
+const adaptation = load('src/move/adaptation.ts', name => {
+  if (name === './muscles') return muscles;
+  throw Error('unexpected import '+name);
+});
+const wellness = load('src/data/backup/wellnessRestoreValidation.ts', name => {
+  if (name.endsWith('/calendarDate')) return calendar;
+  if (name.endsWith('/categories')) return categories;
+  if (name.endsWith('/muscles')) return muscles;
+  if (name.endsWith('/pantry')) return pantry;
+  throw Error('unexpected import '+name);
+});
 const { prepareCoreRestore, undoCoreRestore, RESTORE_CHECKPOINT_KEY } =
   load('src/data/backup/coreRestore.ts', name => {
     if (name === './localBackup') return format;
+    if (name === './wellnessRestoreValidation') return wellness;
     if (name.endsWith('/calendarDate')) return calendar;
     if (name.endsWith('/weekWindow')) return windowApi;
     throw Error('unexpected import '+name);
@@ -192,3 +207,65 @@ assert.ok(store.readRaw(RESTORE_CHECKPOINT_KEY));
 assert.throws(()=>store.compareAndSwapRawBatch([], [{key:'unexpected',raw:'1'}]),{name:'LocalDataIntegrityError'});
 assert.match(fs.readFileSync('app/privacy.tsx','utf8'),/Restaurar respaldo: aún no disponible/);
 console.log('Core restore and undo transaction tests passed (mock native database).');
+
+rows.clear();
+const stamp = now.toISOString();
+const wellnessSource = [
+  {key:'habits-state',value:{habits:[{id:'h1',name:'Read',miniVersion:null,targetPerWeek:3,plannedFor:null,createdAt:stamp,updatedAt:stamp,active:true,gardenCategory:'personal',dayRule:'any',skipDates:[]}],completions:[{habitId:'h1',date:'2026-11-29',mode:'full',completedAt:stamp}]}},
+  {key:'move-history',value:[{id:'m1',startedAt:stamp,finishedAt:stamp,plannedMinutes:30,completedSteps:2,totalSteps:2,endedEarly:false,feedback:null}]},
+  {key:'move-preferences',value:adaptation.DEFAULT_MOVE_PREFERENCES},
+  {key:'move-feedback-notes-v1',value:[{sessionId:'m1',note:'Good',savedAt:stamp}]},
+  {key:'food-history',value:[{date:'2026-11-29',entries:[{id:'f1',at:stamp,title:'Rice',kind:'meal',source:'manual'}]}]},
+  {key:'food-pantry',value:[{key:'arroz',label:'Arroz'}]},
+  {key:'food-preferences',value:pantry.DEFAULT_FOOD_PREFERENCES},
+  {key:'food-shopping',value:[{key:'arroz',label:'Arroz',checked:false,addedAt:stamp}]},
+  {key:'food-prepared',value:[{id:'p1',recipeId:'r1',title:'Rice',icon:'🍚',portionsRemaining:2,preparedAt:stamp}]},
+  {key:'brain-daily-energy-v1',value:{'2026-11-29':'bien'}},
+];
+assert.equal(wellnessSource.length, wellness.WELLNESS_RESTORE_KEYS.length);
+for (const row of wellnessSource) assert.equal(wellness.validWellnessRecord(row.key,row.value),true,row.key);
+const bad = [
+  v=>{v.completions[0].habitId='unknown';},
+  v=>{v[0].completedSteps=3;},
+  v=>{v.equipment.dumbbellsKg=-1;},
+  v=>{v.push({...v[0]});},
+  v=>{v[0].entries[0].kind='invalid';},
+  v=>{v.push({...v[0]});},
+  v=>{v.maxMinutes=99;},
+  v=>{v[0].checked='false';},
+  v=>{v[0].portionsRemaining=0;},
+  v=>{v['2026-02-30']='bien';},
+];
+for (let i=0;i<wellnessSource.length;i++) {
+  const row=JSON.parse(JSON.stringify(wellnessSource[i]));
+  bad[i](row.value);
+  assert.equal(wellness.validWellnessRecord(row.key,row.value),false,row.key);
+  const badBackup=format.createLocalBackup([row],now);
+  assert.throws(()=>prepareCoreRestore(badBackup,'wellness',store,now),/not eligible/);
+}
+store.write('food-pantry',[{key:'huevo',label:'Huevo'}]);
+store.write('user-profile',{name:'Keep',scheduleName:''});
+const wellnessBackup=format.createLocalBackup(wellnessSource,now);
+plan=prepareCoreRestore(wellnessBackup,'wellness',store,now);
+assert.equal(plan.summary.selectedKeys.length,10);
+failKey='food-prepared';
+assert.throws(()=>plan.apply(true,now),/simulated write failure/);
+assert.equal(store.read('food-pantry')[0].key,'huevo');
+assert.equal(store.readRaw('move-history'),null);
+assert.equal(store.readRaw(RESTORE_CHECKPOINT_KEY),null);
+failKey=null;
+assert.equal(plan.apply(true,now),'applied');
+assert.equal(store.read('food-pantry')[0].key,'arroz');
+assert.equal(store.read('user-profile').name,'Keep');
+assert.equal(undoCoreRestore(store,true),'undone');
+assert.equal(store.read('food-pantry')[0].key,'huevo');
+assert.equal(store.readRaw('habits-state'),null);
+store.write('move-runtime-v1',{active:true});
+assert.throws(()=>prepareCoreRestore(wellnessBackup,'wellness',store,now),/dependent state/);
+store.delete('move-runtime-v1');
+const partial=format.createLocalBackup([wellnessSource[0]],now);
+plan=prepareCoreRestore(partial,'wellness',store,now);
+assert.equal(plan.apply(true,now),'applied');
+assert.equal(store.read('food-pantry')[0].key,'huevo');
+assert.equal(undoCoreRestore(store,true),'undone');
+console.log('Ten wellness backup validation and transaction scope tests passed (mock native database).');

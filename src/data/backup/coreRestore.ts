@@ -1,4 +1,5 @@
 import { parseLocalBackup } from './localBackup';
+import { WELLNESS_RESTORE_KEYS, validWellnessRecord } from './wellnessRestoreValidation';
 import { isLocalDateKey, mondayBasedDay, parseLocalDateKey } from '../../domain/services/calendarDate';
 import { addWeek, mondayKey } from '../../domain/services/weekWindow';
 
@@ -6,7 +7,8 @@ export const RESTORE_CHECKPOINT_KEY = 'restore-checkpoint-v1';
 const CORE = ['user-profile', 'week-state', 'week-window-v1'] as const;
 const SCHEDULE_GUARDS = ['brain-confirmed-weekly-plan-v1', 'brain-confirmed-weekly-plan-next-v1',
   'move-active-session', 'move-runtime-v1', 'day-live-state'] as const;
-type Scope = 'profile' | 'schedule' | 'profile-and-schedule';
+type Scope = 'profile' | 'schedule' | 'profile-and-schedule' | 'wellness';
+const RESTORE_KEYS: readonly string[] = [...CORE,...WELLNESS_RESTORE_KEYS];
 type Row = { key: string; raw: string | null };
 export type RestoreStore = {
   readRaw(key: string): string | null;
@@ -79,6 +81,7 @@ function keysFor(scope: Scope): readonly string[] {
   if (scope === 'profile') return [CORE[0]];
   if (scope === 'schedule') return CORE.slice(1);
   if (scope === 'profile-and-schedule') return CORE;
+  if (scope === 'wellness') return WELLNESS_RESTORE_KEYS;
   throw new Error('Unsupported restore scope');
 }
 function snapshot(store: RestoreStore, keys: readonly string[]): Row[] {
@@ -95,17 +98,20 @@ function restoreError(): never { throw new Error('Selected records are not eligi
 // The core is intentionally not wired to UI until runtime refresh and native QA are complete.
 export function prepareCoreRestore(text: string, scope: Scope, store: RestoreStore, now = new Date()) {
   const backup = parseLocalBackup(text);
-  const keys = keysFor(scope);
-  const includesSchedule = scope !== 'profile';
+  // For wellness, restore only explicitly present groups; missing groups are never cleared.
+  const keys = keysFor(scope).filter(key => scope !== 'wellness' || backup.entries.some(entry=>entry.key===key));
+  if (!keys.length) restoreError();
+  const needsGuards = scope !== 'profile';
   const monday = mondayKey(now);
   const after = keys.map(key => {
     const item = backup.entries.find(entry => entry.key === key);
     if (!item || !(key === 'user-profile' ? profile(item.value)
-      : key === 'week-state' ? week(item.value) : windowValid(item.value,monday))) restoreError();
+      : key === 'week-state' ? week(item.value)
+      : key === 'week-window-v1' ? windowValid(item.value,monday) : validWellnessRecord(key,item.value))) restoreError();
     return {key,raw:JSON.stringify(item.value)};
   });
   const before = snapshot(store,keys);
-  const guards = includesSchedule ? snapshot(store,SCHEDULE_GUARDS) : [];
+  const guards = needsGuards ? snapshot(store,SCHEDULE_GUARDS) : [];
   if (guards.some(row => !guardClear(row)) || store.readRaw(RESTORE_CHECKPOINT_KEY) !== null) {
     throw new Error('Restore blocked by existing dependent state or pending undo');
   }
@@ -119,7 +125,7 @@ export function prepareCoreRestore(text: string, scope: Scope, store: RestoreSto
       existingGroups:before.filter(row=>row.raw!==null).length },
     apply(confirmed: boolean, at = new Date()): Result {
       if (confirmed !== true) return 'cancelled';
-      if (includesSchedule && mondayKey(at) !== monday) return 'blocked';
+      if (needsGuards && mondayKey(at) !== monday) return 'blocked';
       return store.compareAndSwapRawBatch(expected,changes) ? 'applied' : 'conflict';
     },
   };
@@ -144,11 +150,12 @@ export function undoCoreRestore(store: RestoreStore, confirmed: boolean): Result
       seen.add(row.key); return true;
     });
   };
-  if (!validRows(cp.before,CORE) || !validRows(cp.after,CORE) || !validRows(cp.guards,SCHEDULE_GUARDS)) return 'blocked';
+  if (!validRows(cp.before,RESTORE_KEYS) || !validRows(cp.after,RESTORE_KEYS) || !validRows(cp.guards,SCHEDULE_GUARDS)) return 'blocked';
   const keys = cp.after.map(row=>row.key);
   const scope = keys.length===1 && keys[0]===CORE[0] ? 'profile'
     : keys.length===2 && keys.includes(CORE[1]) && keys.includes(CORE[2]) ? 'schedule'
-    : keys.length===3 && CORE.every(key=>keys.includes(key)) ? 'profile-and-schedule' : null;
+    : keys.length===3 && CORE.every(key=>keys.includes(key)) ? 'profile-and-schedule'
+    : keys.length>0 && keys.every(key=>(WELLNESS_RESTORE_KEYS as readonly string[]).includes(key)) ? 'wellness' : null;
   if (!scope || cp.before.length!==keys.length || cp.before.some(row=>!keys.includes(row.key)) ||
       cp.after.some(row=>row.raw===null) ||
       (scope==='profile' ? cp.guards.length!==0 : cp.guards.length!==SCHEDULE_GUARDS.length || cp.guards.some(row=>!guardClear(row)))) return 'blocked';
