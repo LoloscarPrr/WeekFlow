@@ -107,7 +107,9 @@ export function prepareCoreRestore(text: string, scope: Scope, store: RestoreSto
   const monday = mondayKey(now);
   const before = snapshot(store,keys);
   const allGuards = needsGuards ? snapshot(store,SCHEDULE_GUARDS) : [];
-  if (allGuards.some(row => !guardClear(row)) || store.readRaw(RESTORE_CHECKPOINT_KEY) !== null) {
+  if (allGuards.some(row => !guardClear(row)) ||
+      (scope === 'planning-review' && before.some(row => !guardClear(row))) ||
+      store.readRaw(RESTORE_CHECKPOINT_KEY) !== null) {
     throw new Error('Restore blocked by existing dependent state or pending undo');
   }
   const guards = allGuards.filter(row => !keys.includes(row.key));
