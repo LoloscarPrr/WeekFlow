@@ -25,7 +25,7 @@ assert.match(screen, /style=\{styles\.permissionCard\}/, 'special access appears
 assert.match(screen, /Activar alarmas exactas/, 'clear activation action');
 assert.match(screen, /onPress=\{\(\) => void openExactAlarmSettings\(\)\}/, 'activation button actionable');
 assert.ok(screen.indexOf('Activar alarmas exactas') < screen.indexOf('QUÉ QUIERES RECIBIR'), 'permission action precedes secondary settings');
-assert.match(screen, /if \(saved\.enabled\) void offerExactAlarmAccessIfNeeded\(\)/, 'enabling reminders can offer permission');
+assert.match(screen, /if \(sequence === changeSequence\.current && saved\.enabled\) void offerExactAlarmAccessIfNeeded\(\)/, 'enabling reminders can offer permission');
 assert.match(screen, /AppState\.addEventListener\('change'/, 'status refreshed on return from system settings');
 assert.match(screen, /scheduleWeekFlowLongIdleTest\(\)/, 'long idle diagnostic still available');
 assert.match(screen, /scheduleWeekFlowNotificationTest\(\)/, 'five-second diagnostic still available');
