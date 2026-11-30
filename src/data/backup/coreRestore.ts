@@ -134,6 +134,16 @@ export function prepareCoreRestore(text: string, scope: Scope, store: RestoreSto
     const nextPlan = after.find(row=>row.key==='brain-confirmed-weekly-plan-next-v1');
     const weekWindow = after.find(row=>row.key==='week-window-v1');
     if ((currentPlan || nextPlan) && !weekWindow) restoreError();
+    const habits = after.find(row=>row.key==='habits-state');
+    const habitState: unknown = habits?.raw ? JSON.parse(habits.raw) : null;
+    const habitIds = new Set(record(habitState) && Array.isArray(habitState.habits)
+      ? habitState.habits.filter(record).map(h=>h.id) : []);
+    for (const restored of [currentPlan,nextPlan]) {
+      if (!restored?.raw) continue;
+      const value: unknown = JSON.parse(restored.raw);
+      if (!record(value) || !Array.isArray(value.slots) || !Array.isArray(value.shortfalls)) restoreError();
+      if ([...value.slots,...value.shortfalls].some(item=>!record(item)||!habitIds.has(item.habitId))) restoreError();
+    }
     if (nextPlan && weekWindow?.raw) {
       const anchored: unknown = JSON.parse(weekWindow.raw);
       if (!record(anchored) || !record(anchored.next)) restoreError();
