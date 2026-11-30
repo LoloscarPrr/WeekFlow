@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Brand } from '@/src/components/Brand';
 import { MOVE_INTENSITY_LABELS } from '@/src/move/adaptation';
@@ -169,7 +169,11 @@ export function MovePlayer({ move }: { move: MoveController }) {
           </Pressable>
 
           {!resting && !isAmrap ? (
-            <Pressable style={styles.changeButton} onPress={switchExercise}>
+            <Pressable accessibilityRole="button" accessibilityState={{ disabled: activeSession.paused }}
+              style={[styles.changeButton, activeSession.paused && styles.disabled]} disabled={activeSession.paused}
+              onPress={() => {
+                if (!switchExercise()) Alert.alert('Sin alternativa disponible', 'No hay otro ejercicio compatible en este momento. Puedes continuar, pausar o terminar la sesión.');
+              }}>
               <Text style={styles.changeButtonText}>Cambiar ejercicio</Text>
             </Pressable>
           ) : null}
