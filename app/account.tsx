@@ -233,7 +233,7 @@ export default function AccountScreen() {
           <View style={styles.localCard}>
             <Text style={styles.localTitle}>Tus datos en este teléfono</Text>
             <Text style={styles.localBody}>
-              Tu cuenta permite iniciar sesión y recuperar el acceso, pero no recupera ni sincroniza tu planificación. Para trasladar tus registros a otro teléfono, guarda un respaldo desde Privacidad y datos.
+              Tu cuenta permite iniciar sesión y recuperar el acceso, pero no recupera ni sincroniza tu planificación. Para conservar una copia de tus registros, guarda un respaldo desde Privacidad y datos. Podrás recuperar los datos compatibles desde allí.
             </Text>
           </View>
 
