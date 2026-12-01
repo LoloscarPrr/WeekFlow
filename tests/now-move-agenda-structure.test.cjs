@@ -23,4 +23,7 @@ ok(move.includes('useLocalSearchParams')&&move.includes('prepareWeeklySessionByI
 ok(controller.includes('loadConfirmedWeeklyPlan()?.moveSlots'), 'untrusted route id is validated');
 ok(ui.includes('preparedWeekly ??'), 'deep-linked workout is prioritized over next future');
 ok(planner.includes('pre-shift wake, eating and'), 'weekly planning guards wake/meal');
+ok(view.includes("agendaIdentity: 'event:' + moment.id"), 'calendar events carry source identity');
+ok(confirmed.includes("agendaIdentity: 'habit:' + slot.id"), 'habit slots carry source identity');
+ok(view.includes('uniqueDatedNowMoments(candidates)'), 'actual Now view uses identity-aware deduplication');
 console.log('Now->Move direct navigation and agenda structure tests passed.');
