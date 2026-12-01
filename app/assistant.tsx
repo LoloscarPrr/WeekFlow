@@ -1,12 +1,13 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
-import { brainCloudConfigured, talkToBrainAI } from '@/src/assistant/cloudGateway';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
+import { BrainChatUserError, brainCloudConfigured, talkToBrainAI } from '@/src/assistant/cloudGateway';
 import { brainSuggestionLabel, brainSuggestionToLocalCommand, type BrainChatSuggestion, type BrainChatTurn } from '@/src/assistant/cloudContract';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Brand } from '@/src/components/Brand';
 import { useAssistantController } from '@/src/presentation/assistant/useAssistantController';
 import { colors } from '@/src/theme/colors';
+import { currentWeekFlowAccount, subscribeToWeekFlowAccount } from '@/src/account/firebaseAuth';
 
 const controls = [
   {
@@ -69,8 +70,50 @@ export default function AssistantScreen() {
   const [cloudError, setCloudError] = useState('');
   const [cloudSuggestion, setCloudSuggestion] = useState<BrainChatSuggestion | null>(null);
 
+  const [cloudAccountReady, setCloudAccountReady] = useState(false);
+  const cloudAccountRef = useRef<string | null>(null);
+  const cloudRequest = useRef(0);
+  const cloudInFlight = useRef(false);
+  const proposalPending = Boolean(pendingProposal || pendingWeekly || pendingHabitConstraint);
+
+  useFocusEffect(useCallback(() => {
+    let stop = () => {};
+    const update = (account: ReturnType<typeof currentWeekFlowAccount>) => {
+      const uid = account?.emailVerified ? account.uid : null;
+      if (cloudAccountRef.current !== uid) {
+        cloudRequest.current += 1;
+        cloudInFlight.current = false;
+        setCloudHistory([]);
+        setCloudSuggestion(null);
+        setCloudError('');
+        setCloudBusy(false);
+      }
+      cloudAccountRef.current = uid;
+      setCloudAccountReady(uid !== null);
+    };
+    if (brainCloudConfigured) {
+      try {
+        update(currentWeekFlowAccount());
+        stop = subscribeToWeekFlowAccount(update);
+      } catch { update(null); }
+    }
+    return () => {
+      stop();
+      cloudRequest.current += 1;
+      cloudInFlight.current = false;
+      cloudAccountRef.current = null;
+      setCloudAccountReady(false);
+      setCloudHistory([]);
+      setCloudSuggestion(null);
+      setCloudError('');
+      setCloudBusy(false);
+    };
+  }, []));
+
   async function askCloudBrain() {
-    if (cloudBusy || !input.trim() || pendingProposal) return;
+    if (!cloudAccountRef.current || cloudInFlight.current || cloudBusy || !input.trim() || input.trim().length > 1000 || proposalPending) return;
+    const request = ++cloudRequest.current;
+    cloudInFlight.current = true;
     const message = input.trim();
     setCloudBusy(true);
     setCloudError('');
@@ -84,13 +127,17 @@ export default function AssistantScreen() {
         rest: context.rest.title,
         foodCount: context.food.countToday,
       }, cloudHistory);
+      if (request !== cloudRequest.current) return;
       setCloudHistory(previous => [...previous, { role: 'user', text: message }, { role: 'assistant', text: result.reply }].slice(-6) as BrainChatTurn[]);
       setCloudSuggestion(result.suggestion.kind === 'none' ? null : result.suggestion);
       setInput('');
     } catch (error) {
-      setCloudError(error instanceof Error ? error.message : 'No se pudo usar IA. Interpretar local sigue disponible.');
+      if (request === cloudRequest.current) setCloudError(error instanceof BrainChatUserError ? error.message : 'No pudimos responder ahora. Puedes usar el asistente sin conexión.');
     } finally {
-      setCloudBusy(false);
+      if (request === cloudRequest.current) {
+        cloudInFlight.current = false;
+        setCloudBusy(false);
+      }
     }
   }
 
@@ -112,11 +159,13 @@ export default function AssistantScreen() {
             accessibilityLabel="Cuéntame qué cambió"
           />
           <Pressable
-            style={styles.interpretButton}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !input.trim() || cloudBusy || proposalPending }}
+            style={[styles.interpretButton, (!input.trim() || cloudBusy || proposalPending) && { opacity: 0.45 }]}
             onPress={() => {
               if (interpret(input) === 'answered') setInput('');
             }}
-            disabled={!input.trim()}
+            disabled={!input.trim() || cloudBusy || proposalPending}
           >
             <Text style={styles.interpretButtonText}>Interpretar</Text>
           </Pressable>
@@ -124,6 +173,7 @@ export default function AssistantScreen() {
             accessibilityRole="button"
             accessibilityLabel="Consultar prioridades de hoy sin conexión"
             style={styles.reviewExitButton}
+            disabled={cloudBusy || proposalPending}
             onPress={() => { interpret('¿Qué priorizo hoy?'); setInput(''); }}
           >
             <Text style={styles.reviewExitButtonText}>¿Qué priorizo hoy? · Sin conexión</Text>
@@ -132,33 +182,35 @@ export default function AssistantScreen() {
             style={styles.reviewExitButton}
             accessibilityRole="button"
             accessibilityLabel="Ver propuesta semanal sin conexión"
+            disabled={cloudBusy || proposalPending}
             onPress={() => { interpret('Organiza mi semana'); setInput(''); }}
           >
             <Text style={styles.reviewExitButtonText}>Organizar mi semana · Vista previa</Text>
           </Pressable>
           {brainCloudConfigured ? (
             <View style={styles.cloudArea}>
+              {cloudAccountReady ? <>
               <Text style={styles.cloudNotice}>
-                IA opcional: al tocar «Conversar con IA», tu texto, hasta 6 mensajes recientes
-                y un resumen de energía, jornada, Move, Food (solo cantidad) y Rest
-                se envían a WeekFlow en Supabase y al proveedor OpenAI.
+                Al conversar con IA, tu mensaje, hasta 6 mensajes recientes y un resumen de tu energía, jornada, entrenamiento, cantidad de comidas y descanso
+                se envían a WeekFlow (Supabase) y OpenAI.
                 No adjuntamos fotos, nombre de perfil ni el horario semanal completo.
                 Evita escribir datos sensibles o de otras personas.
               </Text>
               <Pressable
-                style={[styles.cloudButton, (cloudBusy || Boolean(pendingProposal) || !input.trim()) && { opacity: 0.45 }]}
-                disabled={cloudBusy || Boolean(pendingProposal) || !input.trim()}
+                style={[styles.cloudButton, (cloudBusy || proposalPending || !input.trim() || input.trim().length > 1000) && { opacity: 0.45 }]}
+                disabled={cloudBusy || proposalPending || !input.trim() || input.trim().length > 1000}
                 onPress={() => { void askCloudBrain(); }}
                 accessibilityRole="button"
                 accessibilityLabel="Conversar con IA y enviar mensaje y contexto mínimo"
               >
                 <Text style={styles.cloudButtonText}>{cloudBusy ? 'Consultando IA…' : 'Conversar con IA · enviar'}</Text>
               </Pressable>
+              {input.trim().length > 1000 ? <Text style={styles.cloudNotice}>Para conversar con IA, usa hasta 1000 caracteres.</Text> : null}
               {cloudHistory.length > 0 ? (
                 <View style={styles.cloudConversation}>
                   {cloudHistory.map((turn, index) => (
                     <View key={index} style={styles.cloudTurn}>
-                      <Text style={styles.cloudSpeaker}>{turn.role === 'user' ? 'TÚ' : 'WEEKFLOW BRAIN'}</Text>
+                      <Text style={styles.cloudSpeaker}>{turn.role === 'user' ? 'TÚ' : 'WEEKFLOW'}</Text>
                       <Text style={styles.cloudReply}>{turn.text}</Text>
                     </View>
                   ))}
@@ -167,7 +219,7 @@ export default function AssistantScreen() {
               {cloudSuggestion ? (
                 <View style={styles.cloudSuggestion}>
                   <Text style={styles.cloudReply}>La IA sugiere revisar: {brainSuggestionLabel(cloudSuggestion)}</Text>
-                  <Pressable style={styles.reviewExitButton} onPress={() => {
+                  <Pressable style={[styles.reviewExitButton, (proposalPending || cloudBusy) && { opacity: 0.45 }]} disabled={proposalPending || cloudBusy} onPress={() => {
                     const command = brainSuggestionToLocalCommand(cloudSuggestion);
                     setCloudSuggestion(null);
                     if (command) interpret(command);
@@ -176,7 +228,12 @@ export default function AssistantScreen() {
                   </Pressable>
                 </View>
               ) : null}
-              {cloudError ? <Text style={styles.assistantMessage}>{cloudError}</Text> : null}
+              {cloudError ? <Text accessibilityLiveRegion="polite" style={styles.assistantMessage}>{cloudError}</Text> : null}
+              </> : (
+                <Pressable accessibilityRole="button" style={styles.reviewExitButton} onPress={() => router.push('/account')}>
+                  <Text style={styles.reviewExitButtonText}>Inicia sesión y verifica tu correo para conversar con IA →</Text>
+                </Pressable>
+              )}
             </View>
           ) : null}
           {assistantMessage ? <Text style={styles.assistantMessage}>{assistantMessage}</Text> : null}

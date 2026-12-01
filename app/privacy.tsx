@@ -152,7 +152,7 @@ export default function PrivacyScreen() {
         setReviewSummary({ createdAt, recordCount, version });
         const plan = preparedRef.current;
         setEligible(plan !== null);
-        setBackupFeedback(plan ? 'Respaldo compatible con los datos y la semana actuales. Revisa antes de restaurar.' : 'Formato reconocido, pero no es posible restaurarlo en el contexto actual. Revisa la fecha, los registros activos o la copia pendiente de reversión.');
+        setBackupFeedback(plan ? 'Respaldo compatible con los datos y la semana actuales. Revisa antes de restaurar.' : 'Reconocimos el archivo, pero no podemos restaurarlo ahora. Comprueba que corresponda a esta semana, que no haya sesiones o planes activos y que no quede una restauración pendiente de aceptar.');
       } else {
         setBackupFeedback(result.status === 'cancelled' ? 'Revisión cancelada.'
           : result.status === 'too-large' ? 'No se pudo comprobar un tamaño de archivo compatible.'
@@ -221,7 +221,7 @@ export default function PrivacyScreen() {
     const plan = preparedRef.current;
     if (!plan || backupLock.current || !active.current) return;
     Alert.alert('Restaurar respaldo',
-      'Se reemplazarán los grupos incluidos del archivo. Verifica que sea tu respaldo. Los planes de Brain necesitarán reconfirmación y se conservará tu energía actual. Si existen datos que reemplazar, deberás guardar una copia previa. Después tendrás que reiniciar WeekFlow.',
+      'Los datos incluidos en el archivo reemplazarán los correspondientes de este teléfono. Usa únicamente tu propio respaldo. Tendrás que confirmar nuevamente los planes semanales; tu energía actual se conservará. Si hay datos que reemplazar, primero guarda una copia protegida. Después reinicia WeekFlow.',
       [{ text: 'Cancelar', style: 'cancel' }, { text: 'Restaurar', style: 'destructive', onPress: () => { if (plan.summary.existingGroups > 0) requestPassword('restore', plan); else void runRestore(plan); } }]);
   }
 
@@ -349,21 +349,20 @@ export default function PrivacyScreen() {
           <Text style={styles.eyebrow}>PRIVACIDAD</Text>
           <Text style={styles.title}>Tus datos siguen siendo tuyos<Text style={styles.blue}>.</Text></Text>
           <Text style={styles.intro}>
-            WeekFlow funciona principalmente en tu teléfono. La cuenta es opcional: tu identidad
-            puede gestionarse con Firebase Authentication, mientras tu planificación sigue local en esta versión.
+            Tu planificación se guarda en este teléfono. Puedes usar WeekFlow sin cuenta y guardar respaldos para proteger tus registros.
           </Text>
         </View>
 
         <PrivacyCard
           title="Guardado local"
-          body="Jornadas, comidas, movimiento, descanso y preferencias se guardan en la base local de la app. Las imágenes que eliges para importar tu horario o revisar ingredientes se procesan localmente; WeekFlow no las envía a sus servidores ni guarda la foto de tu despensa."
+          body="Tus jornadas, comidas, movimiento, descanso y preferencias se guardan en tu teléfono. La lectura habitual de horarios y las fotos de despensa se procesan en el dispositivo. Si está disponible la lectura con IA de horarios, solo se envía la imagen cuando lo autorizas expresamente."
         />
 
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Respaldo y restauración</Text>
           <Text style={styles.cardBody}>
             Guarda una copia de tus horarios, hábitos, preferencias e historiales disponibles.
-            No incluye tu sesión ni permisos. Los nuevos respaldos se cifran con una contraseña propia. Los archivos antiguos sin cifrar siguen siendo legibles.
+            No incluye tus credenciales de acceso ni los permisos del teléfono. Los nuevos respaldos se cifran con una contraseña propia. Los archivos antiguos sin cifrar siguen siendo legibles.
           </Text>
           <Pressable accessibilityRole="button" accessibilityState={{ disabled: backupBusy || !backupSupported, busy: backupBusy }}
             disabled={backupBusy || !backupSupported} style={[styles.backupButton, (backupBusy || !backupSupported) && { opacity: 0.5 }]}
@@ -384,7 +383,7 @@ export default function PrivacyScreen() {
             <View style={styles.reviewSummary}>
               <Text accessibilityRole="header" style={styles.cardTitle}>Vista previa</Text>
               <Text style={styles.cardBody}>Creado: {new Date(reviewSummary.createdAt).toLocaleString()}</Text>
-              <Text style={styles.cardBody}>Formato v{reviewSummary.version} · {reviewSummary.recordCount} grupos de registros</Text>
+              <Text style={styles.cardBody}>{eligible ? 'Listo para revisar y confirmar la restauración.' : 'Archivo leído. Aún no se puede restaurar.'}</Text>
               <Text style={styles.cardBody}>No se ha modificado tu información.</Text>
             </View>
           ) : null}
@@ -412,12 +411,12 @@ export default function PrivacyScreen() {
 
         <PrivacyCard
           title="Cuenta opcional"
-          body="Si creas una cuenta, Firebase Authentication procesa tu correo, un identificador de usuario y el nombre que elijas. La contraseña la gestiona Firebase y WeekFlow no la guarda en su base local. Esta versión todavía no sincroniza horarios ni registros con la cuenta."
+          body="Google, mediante Firebase Authentication, gestiona tu correo, identificador, nombre y contraseña de acceso. Tu cuenta no sincroniza ni recupera los registros de planificación."
         />
 
         <PrivacyCard
-          title="Permisos con contexto"
-          body="La cámara y el selector de imágenes se abren únicamente cuando tú eliges importar un horario o revisar ingredientes en Food. En Food, los candidatos detectados requieren tu confirmación antes de entrar a la despensa. Las notificaciones son recordatorios locales programados en tu dispositivo."
+          title="Tus permisos"
+          body="La cámara y el selector de imágenes se abren únicamente cuando tú eliges importar un horario o revisar ingredientes en Food. Antes de añadir ingredientes detectados a tu despensa, te pedimos confirmación. Las notificaciones son recordatorios locales programados en tu dispositivo."
         />
 
         <View style={styles.card}>
@@ -447,7 +446,7 @@ export default function PrivacyScreen() {
 
         <PrivacyCard
           title="Sin venta ni publicidad"
-          body="WeekFlow no vende tus datos ni contiene anuncios. Si usas una cuenta, Firebase Authentication actúa como proveedor técnico de identidad; si activas los informes de fallos, Firebase Crashlytics ayuda a diagnosticar errores."
+          body="WeekFlow no vende tus datos ni contiene anuncios. Tú decides si creas una cuenta y si compartes informes de fallos. Consulta la política completa para conocer los servicios que procesan información."
         />
 
         <Pressable style={styles.policyButton} onPress={openFullPolicy}>

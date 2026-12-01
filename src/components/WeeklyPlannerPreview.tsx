@@ -56,7 +56,7 @@ export function WeeklyPlannerPreview({ week, selectedWeek = 0 }: { week: WeekSch
   function preview() {
     if (selectedWeek === 1 && !hasPreparedNextWeek()) {
       setProposal(null);
-      Alert.alert('Horario pendiente', 'Primero configura o copia el horario de la próxima semana. Brain no debe suponer días libres que aún no confirmaste.');
+      Alert.alert('Horario pendiente', 'Configura o copia el horario de la próxima semana antes de organizar tus actividades.');
       return;
     }
     const day = loadDayState();
@@ -110,7 +110,7 @@ export function WeeklyPlannerPreview({ week, selectedWeek = 0 }: { week: WeekSch
       </View>
       ) : null}
       {confirmedWeekNeedsReview(selectedWeek) ? (
-        <Text style={styles.warning}>Cambiaste turnos desde la confirmación anterior. Revisa y confirma una propuesta nueva para evitar contradicciones en Brain y recordatorios.</Text>
+        <Text style={styles.warning}>Tu horario o las condiciones de tu plan cambiaron. Revisa y confirma una nueva propuesta para mantener tus actividades y recordatorios al día.</Text>
       ) : null}
       <Pressable accessibilityRole="button" style={styles.button} onPress={preview}>
         <Text style={styles.buttonText}>{proposal ? 'Volver a calcular' : 'Ver propuesta semanal'}</Text>
@@ -119,7 +119,7 @@ export function WeeklyPlannerPreview({ week, selectedWeek = 0 }: { week: WeekSch
         <View style={styles.result}>
           <Text style={styles.heading}>{proposal.moveSlots.length} Move + {proposal.slots.length} hábitos · Semana del {label(proposal.weekStart)}</Text>
           {proposal.slots.length === 0 && proposal.moveSlots.length === 0
-            ? <Text style={styles.copy}>No hay espacios disponibles para Move ni hábitos con este contexto.</Text> : null}
+            ? <Text style={styles.copy}>No encontramos tiempo disponible para tus entrenamientos y hábitos con el horario actual.</Text> : null}
           {proposal.moveSummary ? (
             <Text style={styles.heading}>🏃 Move · {proposal.moveSummary.completed + proposal.moveSummary.scheduled}/{proposal.moveSummary.requested} sesiones semanales cubiertas</Text>
           ) : null}

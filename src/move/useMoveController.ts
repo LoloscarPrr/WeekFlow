@@ -485,9 +485,11 @@ export function useMoveController() {
   }
 
   function switchExercise() {
-    if (!runtime || runtime.phase !== 'exercise' || stepDefinition.mode === 'amrap') return;
+    if (!runtime || !activeSession || activeSession.paused || runtime.phase !== 'exercise' || stepDefinition.mode === 'amrap') return false;
     const nowMs = Date.now();
     const alternative = alternateExercise(currentExercise, effectivePreferences, sessionIntensity);
+    // A fallback may be the current exercise. Never reset the timer for a no-op.
+    if (alternative.id === currentExercise.id) return false;
     const exerciseOverrides = { ...runtime.exerciseOverrides };
     if (stepDefinition.mode === 'set') {
       for (let index = currentStepIndex; index < routine.steps.length; index += 1) {
@@ -503,6 +505,7 @@ export function useMoveController() {
     saveMoveRuntime(nextRuntime);
     setRuntime(nextRuntime);
     setClockMs(nowMs);
+    return true;
   }
 
   function applyFeedback(value: string) {

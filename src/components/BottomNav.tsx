@@ -51,10 +51,11 @@ export function BottomNav() {
           return (
             <Pressable
               key={item.path}
-              accessibilityRole="button"
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
               accessibilityLabel={item.label}
               style={[styles.item, isCompact && styles.itemCompact]}
-              onPress={() => router.replace(item.path)}
+              onPress={() => { if (pathname !== item.path) router.replace(item.path); }}
             >
               <Text style={[styles.icon, isCompact && styles.iconCompact, active && styles.active]}>{item.icon}</Text>
               <Text style={[styles.label, isCompact && styles.labelCompact, active && styles.active]}>{item.label}</Text>

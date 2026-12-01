@@ -18,7 +18,8 @@ assert.ok(screen.includes('Recordatorios pendientes en Android:'), 'UI shows exi
 assert.ok(screen.includes('scheduleWeekFlowNotificationTest()'), 'test is explicitly activated');
 assert.ok(screen.includes('Linking.openSettings()'), 'system settings are accessible');
 assert.ok(screen.includes('Alarmas y recordatorios'), 'explain special alarm permission');
-assert.ok(screen.includes('Sin restricciones'), 'explain Xiaomi battery restrictions');
+assert.ok(screen.includes('restricciones de batería'), 'explain battery restrictions to customers');
+assert.ok(screen.includes('{__DEV__ ? ('), 'internal diagnostics are not shown in production');
 assert.ok(!screen.includes('No hay avisos futuros que programar ahora'), '0 newly scheduled != 0 registered');
 assert.ok(service.includes('reconcileScheduledReminders(scheduled, reminders, allReminders)'), 'existing reconciliation remains');
 assert.ok(prefs.includes('FRESH_NOTIFICATION_PREFERENCES'), 'opt-in defaults preserved');

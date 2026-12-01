@@ -7,13 +7,13 @@ type PillarTab = 'move' | 'food' | 'rest';
 export function PillarTabs({ active }: { active: PillarTab }) {
   return (
     <View style={styles.wrap}>
-      <Pressable style={[styles.tab, active === 'move' && styles.tabActive]} onPress={() => router.replace('/pillars')}>
+      <Pressable style={[styles.tab, active === 'move' && styles.tabActive]} accessibilityRole="tab" accessibilityState={{ selected: active === 'move' }} onPress={() => { if (active !== 'move') router.replace('/pillars'); }}>
         <Text style={[styles.text, active === 'move' && styles.textActive]}>Move</Text>
       </Pressable>
-      <Pressable style={[styles.tab, active === 'food' && styles.tabActive]} onPress={() => router.replace('/food')}>
+      <Pressable style={[styles.tab, active === 'food' && styles.tabActive]} accessibilityRole="tab" accessibilityState={{ selected: active === 'food' }} onPress={() => { if (active !== 'food') router.replace('/food'); }}>
         <Text style={[styles.text, active === 'food' && styles.textActive]}>Food</Text>
       </Pressable>
-      <Pressable style={[styles.tab, active === 'rest' && styles.tabActive]} onPress={() => router.replace('/rest')}>
+      <Pressable style={[styles.tab, active === 'rest' && styles.tabActive]} accessibilityRole="tab" accessibilityState={{ selected: active === 'rest' }} onPress={() => { if (active !== 'rest') router.replace('/rest'); }}>
         <Text style={[styles.text, active === 'rest' && styles.textActive]}>Rest</Text>
       </Pressable>
     </View>

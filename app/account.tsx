@@ -112,7 +112,7 @@ export default function AccountScreen() {
           setName(remoteName);
         }
         setAccount(next);
-        setFeedback('Sesión iniciada. Tus datos de planificación siguen guardados localmente.');
+        setFeedback('Sesión iniciada. Tu planificación sigue guardada en este teléfono.');
       }
       setPassword('');
     });
@@ -188,7 +188,7 @@ export default function AccountScreen() {
   function confirmDeleteAccount() {
     Alert.alert(
       'Eliminar cuenta WeekFlow',
-      'Se eliminará tu identidad de acceso en Firebase. Tu semana y registros locales permanecerán en este teléfono.',
+      'Se eliminará tu cuenta y su acceso. Tu planificación y tus registros seguirán en este teléfono.',
       [
         { text: 'Cancelar', style: 'cancel' },
         {
@@ -231,9 +231,9 @@ export default function AccountScreen() {
           </View>
 
           <View style={styles.localCard}>
-            <Text style={styles.localTitle}>Local primero</Text>
+            <Text style={styles.localTitle}>Tus datos en este teléfono</Text>
             <Text style={styles.localBody}>
-              Esta versión no sube tu horario, comidas, rutinas ni descanso. La cuenta prepara recuperación y futura sincronización opcional.
+              Tu cuenta permite iniciar sesión y recuperar el acceso, pero no recupera ni sincroniza tu planificación. Para conservar una copia de tus registros, guarda un respaldo desde Privacidad y datos. Podrás recuperar los datos compatibles desde allí.
             </Text>
           </View>
 
@@ -318,7 +318,7 @@ export default function AccountScreen() {
 
               <View style={styles.dangerCard}>
                 <Text style={styles.dangerTitle}>Eliminar cuenta</Text>
-                <Text style={styles.dangerBody}>Elimina tu identidad de acceso. Firebase puede pedirte iniciar sesión otra vez antes de permitirlo.</Text>
+                <Text style={styles.dangerBody}>Elimina tu cuenta. Por seguridad, es posible que debas iniciar sesión nuevamente. Tus registros en este teléfono no se borrarán.</Text>
                 <Pressable style={styles.dangerButton} disabled={busy} onPress={confirmDeleteAccount}>
                   <Text style={styles.dangerButtonText}>Eliminar mi cuenta</Text>
                 </Pressable>
