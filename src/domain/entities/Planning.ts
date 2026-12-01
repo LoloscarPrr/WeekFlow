@@ -28,6 +28,8 @@ export type BrainMoment = {
   flexible: boolean;
   /** Present only for Move slots confirmed by Brain; never for generic hints. */
   plannedMoveId?: string;
+  /** Stable source identity for distinct calendar events and confirmed habit slots. */
+  agendaIdentity?: string;
 };
 
 export type BrainPlan = {
