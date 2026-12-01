@@ -194,7 +194,7 @@ function liveCard(
     return {
       title: 'Recuperación post-turno',
       blue: upcomingMoments[0] ? `${upcomingMoments[0].time} · ${upcomingMoments[0].title}` : `${todayShift.end} · Turno terminado`,
-      copy: 'Según tu horario, tu jornada ya terminó. Si saliste a otra hora, registra la salida real cuando esté disponible.',
+      copy: 'Según tu horario, tu jornada ya terminó. Si ya terminaste, registra tu hora real de salida.',
       icon: '🌙',
     };
   }
@@ -212,9 +212,9 @@ function liveCard(
 
   if (moveDoneToday) {
     return {
-      title: 'Lo importante de hoy ya está cubierto',
-      blue: 'Move · Hecho',
-      copy: 'Puedes disfrutar de tu tiempo libre.',
+      title: 'Entrenamiento registrado',
+      blue: 'Move · Registrado',
+      copy: 'No tienes más actividades próximas en tu planificación.',
       icon: '✓',
     };
   }
