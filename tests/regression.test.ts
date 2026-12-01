@@ -19,7 +19,7 @@ import {
   replaceLocalDate,
   replaceLocalTime,
 } from '../src/domain/services/importantEventDraft';
-import { IMPORTANT_MOMENT_ICON, timelineAfterFeaturedMoment } from '../src/domain/services/nowTimeline';
+import { IMPORTANT_MOMENT_ICON, timelineAfterFeaturedMoment, uniqueDatedNowMoments } from '../src/domain/services/nowTimeline';
 import { shiftContextForDate, shiftDurationMinutes } from '../src/domain/services/shiftSchedule';
 import { shiftSummaryLabel } from '../src/domain/services/weekPresentation';
 import { correctFoodEntryTime, type FoodEntry } from '../src/food/history';
@@ -348,6 +348,34 @@ run('el OCR no inventa horarios cuando falta el nombre', () => {
   equal(parsed.nameFound, false, 'nombre ausente');
   equal(parsed.shifts.every((shift) => shift.confidence === 'low'), true, 'días pendientes');
   equal(parsed.shifts.every((shift) => !shift.start && !shift.end), true, 'sin horas inventadas');
+});
+
+run('Ahora conserva actividades distintas a la misma hora y elimina solo duplicados', () => {
+  const at = new Date(2026, 10, 30, 18, 0);
+  const personal: BrainMoment = {
+    time: '18:00', icon: IMPORTANT_MOMENT_ICON, title: 'Dentista',
+    detail: 'Evento', type: 'personal', flexible: false,
+    agendaIdentity: 'event:dentist',
+  };
+  const other = { ...personal, title: 'Comprar remedios', agendaIdentity: 'event:shopping' };
+  const sameTitle = { ...personal, agendaIdentity: 'event:another-dentist' };
+  const habit = { ...personal, agendaIdentity: 'habit:dentist', flexible: true };
+  const move: BrainMoment = {
+    ...personal, type: 'move', title: 'Move', agendaIdentity: undefined,
+    plannedMoveId: 'move-a',
+  };
+  const commute: BrainMoment = {
+    ...personal, type: 'commute-back', title: 'Volver a casa', agendaIdentity: undefined,
+  };
+  const rows = [personal, other, sameTitle, habit, personal, move,
+    {...move, plannedMoveId:'move-b'}, move, commute, {...commute, title:'Llegar a casa'}];
+  const entries = rows.map(item => ({item, at}));
+  const unique = uniqueDatedNowMoments(entries);
+  equal(unique.length, 7, 'preserva cuatro personales, dos Move y un traslado');
+  equal(unique[2].item.agendaIdentity, 'event:another-dentist', 'dos eventos homónimos son distintos');
+  equal(unique[5].item.plannedMoveId, 'move-b', 'sesión diferente se conserva');
+  equal(entries.length, 10, 'la entrada no se modifica');
+  equal(uniqueDatedNowMoments([{item:personal,at}, {item:personal, at:new Date(at.getTime()+86400000)}]).length, 2, 'fechas distintas se conservan');
 });
 
 console.log(`\nRegresiones WeekFlow: ${passed} aprobadas, ${failed} fallidas.`);
