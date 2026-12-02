@@ -183,7 +183,7 @@ function liveCard(
 
   if (phase === 'commuting') {
     return {
-      title: 'En camino al trabajo',
+      title: 'Hora de ir al trabajo',
       blue: `${todayShift.start} · Entrada`,
       copy: 'Es hora de prepararte para llegar al trabajo con margen.',
       icon: '🚇',
@@ -192,8 +192,8 @@ function liveCard(
 
   if (phase === 'after') {
     return {
-      title: 'Recuperación post-turno',
-      blue: upcomingMoments[0] ? `${upcomingMoments[0].time} · ${upcomingMoments[0].title}` : `${todayShift.end} · Turno terminado`,
+      title: 'Fin de turno programado',
+      blue: upcomingMoments[0] ? `${upcomingMoments[0].time} · ${upcomingMoments[0].title}` : `${todayShift.end} · Fin previsto`,
       copy: 'Según tu horario, tu jornada ya terminó. Si ya terminaste, registra tu hora real de salida.',
       icon: '🌙',
     };
@@ -201,7 +201,7 @@ function liveCard(
 
   const next = upcomingMoments[0];
   if (next) {
-    const when = next.dateLabel ? `${next.dateLabel} · ${next.time}` : next.time;
+    const when = next.dateLabel ? `${shortLocalDateLabel(next.dateLabel)} · ${next.time}` : next.time;
     return {
       title: plan.headline,
       blue: `${when} · ${next.title}`,
@@ -280,7 +280,7 @@ export function getNowView({ dayState, weekState, previousWeekState, moveDoneTod
     at,
     item: {
       time: moment.time,
-      dateLabel: shortLocalDateLabel(moment.date),
+      dateLabel: moment.date,
       icon: IMPORTANT_MOMENT_ICON,
       title: moment.title,
       agendaIdentity: 'event:' + moment.id,
