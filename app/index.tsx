@@ -128,7 +128,7 @@ export default function NowScreen() {
           {energyOptions.map((item) => {
             const active = item.value === dayState.energy;
             return (
-              <Pressable key={item.value} accessibilityRole="radio" accessibilityState={{ checked: active }} style={[styles.energyButton, active && styles.energyButtonActive]} onPress={() => { if (!active) updateEnergy(item.value); }}>
+              <Pressable key={item.value} accessibilityRole="radio" accessibilityState={{ checked: active }} style={[styles.energyButton, active && styles.energyButtonActive]} onPress={() => updateEnergy(item.value)}>
                 <Text style={styles.energyIcon}>{item.icon}</Text>
                 <Text style={[styles.energyText, active && styles.energyTextActive]}>{item.label}</Text>
               </Pressable>
