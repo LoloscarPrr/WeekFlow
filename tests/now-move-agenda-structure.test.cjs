@@ -26,4 +26,8 @@ ok(planner.includes('pre-shift wake, eating and'), 'weekly planning guards wake/
 ok(view.includes("agendaIdentity: 'event:' + moment.id"), 'calendar events carry source identity');
 ok(confirmed.includes("agendaIdentity: 'habit:' + slot.id"), 'habit slots carry source identity');
 ok(view.includes('uniqueDatedNowMoments(candidates)'), 'actual Now view uses identity-aware deduplication');
+ok(view.includes('dateLabel: moment.date'), 'calendar event date remains canonical ISO date');
+ok(screen.includes('shortLocalDateLabel(item.dateLabel)'), 'date formatting happens only at display');
+ok(screen.includes(': <View key={key} style={rowStyle}>{content}</View>'), 'informational timeline rows are not disabled buttons');
+ok(screen.includes('accessibilityState={{ checked: active }}'), 'energy selection exposes actual state');
 console.log('Now->Move direct navigation and agenda structure tests passed.');
