@@ -175,8 +175,8 @@ function liveCard(
   if (phase === 'working') {
     return {
       title: 'Jornada en curso',
-      blue: `${todayShift.start}–${todayShift.end} · Jornada en curso`,
-      copy: 'Tu jornada está en curso. Cuando termines, toca “Ya salí” y WeekFlow reajustará solo lo flexible.',
+      blue: `${todayShift.start}–${todayShift.end} · Horario previsto`,
+      copy: 'Según tu horario, estás dentro de tu jornada. Cuando termines, toca “Ya salí” para ajustar el regreso y revisar los cambios de tu planificación.',
       icon: '💼',
     };
   }
