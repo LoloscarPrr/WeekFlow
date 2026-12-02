@@ -20,3 +20,19 @@ export function timelineAfterFeaturedMoment(
     ? upcomingMoments.slice(1)
     : upcomingMoments;
 }
+
+/** Dedupe representations, not unrelated appointments at the same time. */
+export function uniqueDatedNowMoments(entries: readonly { item: BrainMoment; at: Date }[]) {
+  const seen = new Set<string>();
+  return entries.filter(({ item, at }) => {
+    const source = item.plannedMoveId ? ['move', item.plannedMoveId]
+      : item.agendaIdentity ? ['agenda', item.agendaIdentity]
+      // The post-night carry and daily template can represent the same return home.
+      : item.type === 'commute-back' ? ['generated', item.type]
+      : ['generated', item.type, item.title, item.time];
+    const key = JSON.stringify([at.getTime(), ...source]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}

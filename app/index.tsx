@@ -8,6 +8,7 @@ import { TimeEditModal } from '@/src/components/TimeEditModal';
 import type { Energy } from '@/src/domain/entities/DailyState';
 import { useNowController } from '@/src/presentation/now/useNowController';
 import { colors } from '@/src/theme/colors';
+import { shortLocalDateLabel } from '@/src/domain/services/calendarDate';
 
 const energyOptions: { value: Energy; label: string; icon: string }[] = [
   { value: 'vigoroso', label: 'Vigoroso', icon: '🔋' },
@@ -85,13 +86,13 @@ export default function NowScreen() {
 
           {(phase === 'working' || phase === 'after') && !hasActualExit ? (
             <Pressable style={styles.exitButton} onPress={markActualExit}>
-              <Text style={styles.exitButtonText}>{phase === 'working' ? 'Ya salí' : 'Registrar salida real ahora'}</Text>
+              <Text style={styles.exitButtonText}>{phase === 'working' ? 'Ya salí' : 'Registrar salida ahora'}</Text>
             </Pressable>
           ) : null}
 
           {hasActualExit && needsExitReview && exitImpact ? (
             <View style={styles.exitReview}>
-              <Text style={styles.exitReviewTitle}>Este cambio sí mueve tu día</Text>
+              <Text style={styles.exitReviewTitle}>Revisa el cambio de horario</Text>
               <Text style={styles.exitReviewCopy}>
                 Saliste {deltaLabel(exitImpact.deltaMinutes)}. Regreso aprox. {exitImpact.homeAt} · recuperación {exitImpact.recoveryAt}.
               </Text>
@@ -110,7 +111,7 @@ export default function NowScreen() {
           ) : hasActualExit ? (
             <View style={styles.confirmation}>
               <Text style={styles.confirmationText}>Salida real registrada · {dayState.actualExit}</Text>
-              <Text style={styles.confirmationMuted}>Regreso y recuperación parten de la hora real. Solo se movió lo flexible que correspondía.</Text>
+              <Text style={styles.confirmationMuted}>Tu planificación de regreso y recuperación se calcula desde la hora registrada.</Text>
               <Pressable onPress={() => setExitEditorOpen(true)} style={styles.correctButton}>
                 <Text style={styles.correctButtonText}>Corregir hora</Text>
               </Pressable>
@@ -127,7 +128,7 @@ export default function NowScreen() {
           {energyOptions.map((item) => {
             const active = item.value === dayState.energy;
             return (
-              <Pressable key={item.value} style={[styles.energyButton, active && styles.energyButtonActive]} onPress={() => updateEnergy(item.value)}>
+              <Pressable key={item.value} accessibilityRole="radio" accessibilityState={{ checked: active }} style={[styles.energyButton, active && styles.energyButtonActive]} onPress={() => updateEnergy(item.value)}>
                 <Text style={styles.energyIcon}>{item.icon}</Text>
                 <Text style={[styles.energyText, active && styles.energyTextActive]}>{item.label}</Text>
               </Pressable>
@@ -139,28 +140,15 @@ export default function NowScreen() {
         <View style={styles.timelineCard}>
           {timelineMoments.length ? timelineMoments.map((item, index) => {
             const actionable = item.type === 'move';
-            return (
-              <Pressable
-                key={`${item.time}-${item.type}-${index}`}
-                style={[styles.timelineRow, index === timelineMoments.length - 1 && styles.timelineRowLast]}
-                onPress={actionable ? () => {
-                  if (item.plannedMoveId) {
-                    router.push({ pathname: '/pillars', params: { moveSlotId: item.plannedMoveId } });
-                  } else {
-                    router.push('/pillars');
-                  }
-                } : undefined}
-                disabled={!actionable}
-                accessibilityRole={actionable ? 'button' : undefined}
-                accessibilityLabel={actionable ? `Abrir ${item.title}` : undefined}
-              >
+            const rowStyle = [styles.timelineRow, index === timelineMoments.length - 1 && styles.timelineRowLast];
+            const key = `${item.dateLabel ?? ''}-${item.time}-${item.plannedMoveId ?? item.agendaIdentity ?? item.type}-${index}`;
+            const content = (
+              <>
                 <Text style={styles.timelineTime}>{item.time}</Text>
                 <Text style={styles.timelineIcon}>{item.icon}</Text>
                 <View style={{ flex: 1 }}>
                   {item.dateLabel ? (
-                    <Text style={styles.timelineDate}>
-                      {new Date(item.dateLabel + 'T12:00:00').toLocaleDateString('es-CL', { weekday: 'short', day: 'numeric', month: 'short' })}
-                    </Text>
+                    <Text style={styles.timelineDate}>{shortLocalDateLabel(item.dateLabel)}</Text>
                   ) : null}
                   <Text style={styles.timelineTitle}>{item.title}</Text>
                   <Text style={styles.timelineDetail}>{item.detail}</Text>
@@ -170,11 +158,28 @@ export default function NowScreen() {
                     </Text>
                   ) : null}
                 </View>
-              </Pressable>
+              </>
             );
+            return actionable ? (
+              <Pressable
+                key={key}
+                style={rowStyle}
+                onPress={() => {
+                  if (item.plannedMoveId) {
+                    router.push({ pathname: '/pillars', params: { moveSlotId: item.plannedMoveId } });
+                  } else {
+                    router.push('/pillars');
+                  }
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Abrir ${item.title}`}
+              >
+                {content}
+              </Pressable>
+            ) : <View key={key} style={rowStyle}>{content}</View>;
           }) : (
             <View style={styles.emptyTimeline}>
-              <Text style={styles.emptyTimelineTitle}>Nada urgente después de esto.</Text>
+              <Text style={styles.emptyTimelineTitle}>No hay más actividades próximas en esta lista.</Text>
               </View>
           )}
         </View>

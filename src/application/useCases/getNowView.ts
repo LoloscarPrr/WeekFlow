@@ -10,7 +10,7 @@ import type { BrainMoment, BrainPlan, BrainSnapshot } from '@/src/domain/entitie
 import type { Shift, WeekSchedule } from '@/src/domain/entities/Shift';
 import { longLocalDateLabel, shortLocalDateLabel } from '@/src/domain/services/calendarDate';
 import { importantMomentsForDate } from '@/src/domain/services/importantMoments';
-import { IMPORTANT_MOMENT_ICON, timelineAfterFeaturedMoment } from '@/src/domain/services/nowTimeline';
+import { IMPORTANT_MOMENT_ICON, timelineAfterFeaturedMoment, uniqueDatedNowMoments } from '@/src/domain/services/nowTimeline';
 import { localDateKey, shiftContextForDate, type ShiftContext } from '@/src/domain/services/shiftSchedule';
 
 export type DayPhase = 'off' | 'before' | 'commuting' | 'working' | 'after';
@@ -174,34 +174,34 @@ function liveCard(
 
   if (phase === 'working') {
     return {
-      title: 'Trabajando ahora',
-      blue: `${todayShift.start}–${todayShift.end} · Jornada en curso`,
-      copy: 'Tu jornada está en curso. Cuando termines, toca “Ya salí” y WeekFlow reajustará solo lo flexible.',
+      title: 'Jornada en curso',
+      blue: `${todayShift.start}–${todayShift.end} · Horario previsto`,
+      copy: 'Según tu horario, estás dentro de tu jornada. Cuando termines, toca “Ya salí” para ajustar el regreso y revisar los cambios de tu planificación.',
       icon: '💼',
     };
   }
 
   if (phase === 'commuting') {
     return {
-      title: 'En camino al trabajo',
+      title: 'Hora de ir al trabajo',
       blue: `${todayShift.start} · Entrada`,
-      copy: 'Ya estás en la ventana de traslado. Lo importante ahora es llegar con margen.',
+      copy: 'Es hora de prepararte para llegar al trabajo con margen.',
       icon: '🚇',
     };
   }
 
   if (phase === 'after') {
     return {
-      title: 'Recuperación post-turno',
-      blue: upcomingMoments[0] ? `${upcomingMoments[0].time} · ${upcomingMoments[0].title}` : `${todayShift.end} · Turno terminado`,
-      copy: 'La jornada terminó. WeekFlow mantiene regreso y descanso antes de pasar al siguiente turno.',
+      title: 'Fin de turno programado',
+      blue: upcomingMoments[0] ? `${upcomingMoments[0].time} · ${upcomingMoments[0].title}` : `${todayShift.end} · Fin previsto`,
+      copy: 'Según tu horario, tu jornada ya terminó. Si ya terminaste, registra tu hora real de salida.',
       icon: '🌙',
     };
   }
 
   const next = upcomingMoments[0];
   if (next) {
-    const when = next.dateLabel ? `${next.dateLabel} · ${next.time}` : next.time;
+    const when = next.dateLabel ? `${shortLocalDateLabel(next.dateLabel)} · ${next.time}` : next.time;
     return {
       title: plan.headline,
       blue: `${when} · ${next.title}`,
@@ -212,9 +212,9 @@ function liveCard(
 
   if (moveDoneToday) {
     return {
-      title: 'Lo importante de hoy ya está cubierto',
-      blue: 'Move · Hecho',
-      copy: 'No voy a inventarte otra tarea solo para llenar el día.',
+      title: 'Entrenamiento registrado',
+      blue: 'Move · Registrado',
+      copy: 'No tienes más actividades próximas en tu planificación.',
       icon: '✓',
     };
   }
@@ -222,7 +222,7 @@ function liveCard(
   return {
     title: 'Día despejado',
     blue: 'Sin pendientes inmediatos',
-    copy: 'No hay una acción próxima que necesite competir por tu atención.',
+    copy: 'No tienes actividades próximas que requieran tu atención.',
     icon: '🌿',
   };
 }
@@ -280,9 +280,10 @@ export function getNowView({ dayState, weekState, previousWeekState, moveDoneTod
     at,
     item: {
       time: moment.time,
-      dateLabel: shortLocalDateLabel(moment.date),
+      dateLabel: moment.date,
       icon: IMPORTANT_MOMENT_ICON,
       title: moment.title,
+      agendaIdentity: 'event:' + moment.id,
       detail: `${longLocalDateLabel(moment.date)} · Momento importante que elegiste proteger esta semana.`,
       type: 'personal' as const,
       flexible: false,
@@ -343,7 +344,7 @@ export function getNowView({ dayState, weekState, previousWeekState, moveDoneTod
     item.type === 'personal' && localDateKey(at) === localDateKey(now)
     && /ejerc|entren|gimnas|actividad f[ií]sica/i.test(item.title));
 
-  const upcomingMoments = [
+  const candidates = [
     ...datedPlanMoments(plan.moments, shiftContext.startAt, now),
     ...extraRealityMoments,
     ...datedImportantMoments,
@@ -365,11 +366,8 @@ export function getNowView({ dayState, weekState, previousWeekState, moveDoneTod
       if (needsExitReview && item.flexible) return false;
       return at.getTime() >= now.getTime();
     })
-    .sort((a, b) => a.at.getTime() - b.at.getTime())
-    .filter((entry, index, array) => {
-      const previous = array[index - 1];
-      return !previous || previous.at.getTime() !== entry.at.getTime() || previous.item.type !== entry.item.type;
-    })
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
+  const upcomingMoments = uniqueDatedNowMoments(candidates)
     .map(({ item }) => item)
     .slice(0, 12);
 

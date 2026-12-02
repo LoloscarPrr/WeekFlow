@@ -33,7 +33,7 @@ export function confirmedMomentsForNow(
         icon: '🏃',
         title: 'Move · ' + slot.muscles,
         detail: slot.durationMin + ' min · ' + slot.intensity
-          + (at < now ? ' · pendiente de hoy' : ' · sesión confirmada por Brain')
+          + (at < now ? ' · pendiente de hoy' : ' · sesión confirmada')
           + '. Revisa tu energía antes de empezar.',
         type: 'move' as const,
         flexible: true,
@@ -55,6 +55,7 @@ export function confirmedMomentsForNow(
         dateLabel: slot.date,
         icon: '🌱',
         title: habit.name,
+        agendaIdentity: 'habit:' + slot.id,
         detail: slot.variant === 'mini' ? 'Hábito confirmado · versión mini' : 'Hábito confirmado para esta semana',
         type: 'personal' as const,
         flexible: true,
