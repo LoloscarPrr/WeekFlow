@@ -94,6 +94,19 @@ function shiftWindowForDate(week: WeekSchedule, date: Date) {
   return { shift, day: stored.day, startAt, endAt };
 }
 
+/** A dated roster entry without overnight carry, for explicit recovery matching. */
+export function datedShiftContext(week: WeekSchedule, date: Date): ShiftContext {
+  const window = shiftWindowForDate(week, date);
+  return {
+    shift: window.shift,
+    day: window.day,
+    startAt: window.startAt?.toISOString() ?? null,
+    endAt: window.endAt?.toISOString() ?? null,
+    overnightCarry: false,
+    key: window.startAt ? `${localDateKey(window.startAt)}@${window.shift.start}` : `${localDateKey(date)}@off`,
+  };
+}
+
 export function shiftContextForDate(week: WeekSchedule, date = new Date(), postShiftCarryMin = 0, previousWeek?: WeekSchedule | null): ShiftContext {
   const previousDate = new Date(date);
   previousDate.setDate(previousDate.getDate() - 1);
