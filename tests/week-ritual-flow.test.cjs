@@ -35,4 +35,19 @@ assert(weekScreen.indexOf('<ImportantEventCard') < weekScreen.indexOf('REVISAR H
 assert(!weekScreen.includes('Importar horario'), 'Legacy schedule import entry must stay hidden until Brain smart import returns');
 assert(!weekScreen.includes("router.push('/import')"), 'Semana must not route users into the frozen legacy import flow');
 
+assert(weekScreen.includes('Horario pendiente de preparar'), 'Unprepared next week is not presented as seven free days');
+assert(weekScreen.includes("'Sin definir' : shiftSummaryLabel(shift)"), 'Unprepared day labels must not pretend to be confirmed free days');
+assert(weekScreen.includes('¿Toda la semana libre?'), 'Explicit confirmation is required before marking the entire unprepared week free');
+assert(weekScreen.includes('if (selectedWeek !== offset)'), 'Selected tab must not close editor or restart animation');
+assert(controller.includes("value === shift[target.field]"), 'No-op time selection must not save');
+assert(controller.includes("value === shift[target.field === 'start' ? 'end' : 'start']"), 'Identical start/end rejected before save');
+assert(controller.includes('if (mondayKey(new Date()) !== visibleMonday) { refreshWeek(); return false; }'), 'Ritual rejects stale calendar week');
+const planner = read('src/components/WeeklyPlannerPreview.tsx');
+assert(planner.includes('disabled={!canPreview}'), 'Proposal unavailable before next roster is prepared');
+assert(planner.includes('confirmed && !reviewRequired'), 'Stale confirmation cannot appear as active');
+assert(planner.includes('Planificar actividades') && planner.includes('Confirmar actividades'), 'Activity proposal distinguished from roster review');
+assert(weekScreen.includes('key={JSON.stringify([selectedMonday, week.shifts, currentWeek.shifts, currentWeek.importantMoments])}'), 'Changing the roster or important events invalidates the old proposal component');
+const events = read('src/components/ImportantEventCard.tsx');
+assert(events.includes("Alert.alert('¿Eliminar este evento?'"), 'Destructive event action requires confirmation');
+assert(events.includes('setWhen(defaultImportantEventWhen())'), 'New event begins with a fresh date/time');
 console.log('week ritual flow regression: PASS');
