@@ -23,15 +23,15 @@ assert(controller.includes('completeRitual,'), 'Controller return value must exp
 assert(updateWeek.includes('organizedAt: null'), 'Manual week changes must still reopen the week');
 assert(updateWeek.includes('export function completeWeekRitual'), 'Canonical ritual use case must remain available');
 
-assert(weekScreen.includes("week.organizedAt ? 'SEMANA ORGANIZADA' : 'RITUAL DE LA SEMANA'"), 'Week screen must render compact open/done ritual states');
+assert(weekScreen.includes("week.organizedAt ? 'HORARIO REVISADO' : 'REVISAR HORARIO'"), 'Week screen must render compact open/done ritual states');
 assert(!weekScreen.includes('Listo. Tu semana ya está organizada.'), 'Week screen must not repeat the completion state in two titles');
-assert(weekScreen.includes('Listo, organizar semana'), 'Open week must expose exactly one clear completion action');
-assert(weekScreen.includes('onPress={() => { completeRitual(); setCelebratingWeek(selectedMonday); }}'), 'Completion button must persist the ritual through the controller before requesting animation');
+assert(weekScreen.includes('Marcar horario revisado'), 'Open week must expose exactly one clear completion action');
+assert(weekScreen.includes('if (completeRitual()) setCelebratingWeek(selectedMonday);'), 'Completion button must persist the ritual through the controller before requesting animation');
 assert(!weekScreen.includes('styles.ritualSummary'), 'No duplicate summary inside the ritual card');
 assert(weekScreen.includes('summary.workDays'), 'Week summary must retain actual work-day data');
 assert(weekScreen.includes('summary.freeDays'), 'Week summary must retain actual free-day data');
 assert(weekScreen.includes('summary.total'), 'Week summary must retain actual scheduled time');
-assert(weekScreen.indexOf('<ImportantEventCard') < weekScreen.indexOf('RITUAL DE LA SEMANA'), 'Ritual closure must remain after the compact important-event control');
+assert(weekScreen.indexOf('<ImportantEventCard') < weekScreen.indexOf('REVISAR HORARIO'), 'Ritual closure must remain after the compact important-event control');
 assert(!weekScreen.includes('Importar horario'), 'Legacy schedule import entry must stay hidden until Brain smart import returns');
 assert(!weekScreen.includes("router.push('/import')"), 'Semana must not route users into the frozen legacy import flow');
 
