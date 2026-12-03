@@ -2,7 +2,7 @@ import { KeyboardAwareTextInput as TextInput } from '@/src/components/KeyboardAw
 import { useCallback, useMemo, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Brand } from '@/src/components/Brand';
 import { PillarTabs } from '@/src/components/PillarTabs';
 import { RefreshableScrollView } from '@/src/components/AppRefresh';
@@ -175,19 +175,19 @@ export default function FoodScreen() {
   function addPantryText() {
     const incoming = parseFoodPantryInput(pantryText);
     if (!incoming.length) return;
-    const next = mergeFoodPantry(pantry, incoming);
+    const next = mergeFoodPantry(loadFoodPantry(), incoming);
     setPantry(saveFoodPantry(next));
     setPantryText('');
     setPantryOpen(false);
   }
 
   function removePantryItem(key: string) {
-    setPantry(saveFoodPantry(pantry.filter((item) => item.key !== key)));
+    setPantry(saveFoodPantry(loadFoodPantry().filter((item) => item.key !== key)));
   }
 
   function addPhotoPantry(items: FoodPantryItem[]) {
     if (!items.length) return;
-    setPantry(saveFoodPantry(mergeFoodPantry(pantry, items)));
+    setPantry(saveFoodPantry(mergeFoodPantry(loadFoodPantry(), items)));
   }
 
   function updatePreferences(patch: Partial<FoodPreferences>) {
@@ -251,7 +251,7 @@ export default function FoodScreen() {
             {pantry.length ? (
               <View style={styles.pantryChips}>
                 {pantry.map((item) => (
-                  <Pressable key={item.key} style={styles.pantryChip} onPress={() => removePantryItem(item.key)}>
+                  <Pressable key={item.key} style={styles.pantryChip} accessibilityRole="button" accessibilityLabel={`Quitar ${item.label} de la despensa`} onPress={() => Alert.alert('¿Quitar ingrediente?', item.label, [{ text: 'Cancelar', style: 'cancel' }, { text: 'Quitar', style: 'destructive', onPress: () => removePantryItem(item.key) }])}>
                     <Text style={styles.pantryChipText}>{item.label} ×</Text>
                   </Pressable>
                 ))}
@@ -312,7 +312,7 @@ export default function FoodScreen() {
             </Pressable>
             <Pressable style={styles.quickButton} onPress={() => router.push('/food-prep')}>
               <Text style={styles.quickIcon}>🍱</Text>
-              <Text style={styles.quickTitle}>Prep</Text>
+              <Text style={styles.quickTitle}>Preparaciones</Text>
               <Text style={styles.quickCopy}>{preparedPortions} porción{preparedPortions === 1 ? '' : 'es'}</Text>
             </Pressable>
           </View>
@@ -380,7 +380,7 @@ export default function FoodScreen() {
           ) : null}
 
           <View style={styles.sectionHead}>
-            <Text style={styles.sectionInline}>RECETAS VIABLES</Text>
+            <Text style={styles.sectionInline}>RECETAS SUGERIDAS</Text>
           </View>
 
           <View style={styles.recipeList}>
@@ -394,9 +394,6 @@ export default function FoodScreen() {
             ))}
           </View>
 
-          <Pressable style={styles.libraryButton} onPress={() => router.push('/food-library')}>
-            <Text style={styles.libraryButtonText}>Ver todas las recetas</Text>
-          </Pressable>
 
           <Text style={styles.section}>HOY</Text>
           {foodDay.entries.length ? (
@@ -412,7 +409,7 @@ export default function FoodScreen() {
                     <Pressable onPress={() => setEditingEntry(entry)} style={styles.editTimeButton}>
                       <Text style={styles.editTimeText}>Corregir hora</Text>
                     </Pressable>
-                    <Pressable onPress={() => removeEntry(entry.id)} style={styles.removeButton}>
+                    <Pressable accessibilityRole="button" accessibilityLabel={`Quitar registro de ${entry.title}`} onPress={() => Alert.alert('¿Quitar este registro?', entry.title, [{ text: 'Cancelar', style: 'cancel' }, { text: 'Quitar', style: 'destructive', onPress: () => removeEntry(entry.id) }])} style={styles.removeButton}>
                       <Text style={styles.removeText}>Quitar</Text>
                     </Pressable>
                   </View>

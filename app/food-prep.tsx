@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Brand } from '@/src/components/Brand';
 import { PillarTabs } from '@/src/components/PillarTabs';
@@ -8,7 +8,6 @@ import { FoodGuidedRecipe } from '@/src/food/FoodGuidedRecipe';
 import { addShoppingItems } from '@/src/food/pantry';
 import {
   addPreparedMeal,
-  consumePreparedMeal,
   createPreparedMeal,
   preparedPortionCount,
   rankFoodReusePairs,
@@ -31,7 +30,7 @@ import {
   loadFoodPrepared,
   loadFoodShopping,
   loadWeekState,
-  saveFoodEntry,
+  recordPreparedPortion,
   saveFoodPrepared,
   saveFoodShopping,
   shiftForDate,
@@ -95,16 +94,18 @@ export default function FoodPrepScreen() {
   }
 
   function eatPrepared(item: FoodPreparedMeal) {
-    const result = consumePreparedMeal(prepared, item.id);
-    if (!result.consumed) return;
-    persistPrepared(result.items);
-    saveFoodEntry({
-      id: `${Date.now()}-prepared-${item.recipeId}`,
-      at: new Date().toISOString(),
-      title: item.title,
-      kind: 'meal',
-      source: 'prepared',
-    });
+    Alert.alert('¿Registrar una porción consumida?', item.title, [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Registrar', onPress: () => {
+        try {
+          const result = recordPreparedPortion(item.id);
+          setPrepared(result.prepared);
+          if (!result.consumed) Alert.alert('Porción no disponible', 'Esta preparación ya no tiene porciones registradas.');
+        } catch {
+          Alert.alert('No se pudo registrar', 'No se completó el registro. Vuelve a intentarlo.');
+        }
+      } },
+    ]);
   }
 
   function startPrep(recipe: FoodRecipe) {
@@ -113,7 +114,7 @@ export default function FoodPrepScreen() {
 
   function finishPrep(recipe: FoodRecipe) {
     const meal = createPreparedMeal(recipe, prepPortions);
-    if (meal) persistPrepared(addPreparedMeal(prepared, meal));
+    if (meal) persistPrepared(addPreparedMeal(loadFoodPrepared(), meal));
     setGuidedRecipe(null);
   }
 
@@ -147,10 +148,10 @@ export default function FoodPrepScreen() {
         </View>
         <PillarTabs active="food" />
 
-        <Text style={styles.eyebrow}>FOOD · PREP</Text>
+        <Text style={styles.eyebrow}>FOOD · PREPARACIONES</Text>
         <Text style={styles.title}>Cocina una vez. Resuelve más de una comida.</Text>
         <Text style={styles.copy}>
-          Guarda porciones que realmente preparaste y reutiliza ingredientes entre recetas. WeekFlow no inventa fechas de caducidad.
+          Registra las porciones que preparaste y encuentra recetas con ingredientes en común.
         </Text>
 
         <View style={styles.summary}>
@@ -182,7 +183,7 @@ export default function FoodPrepScreen() {
                   <Pressable style={styles.primarySmall} onPress={() => eatPrepared(item)}>
                     <Text style={styles.primarySmallText}>Comí una porción</Text>
                   </Pressable>
-                  <Pressable style={styles.secondarySmall} onPress={() => persistPrepared(removePreparedMeal(prepared, item.id))}>
+                  <Pressable style={styles.secondarySmall} onPress={() => Alert.alert('¿Quitar preparación?', 'Se quitarán las porciones restantes de esta preparación, sin registrarlas como comidas.', [{ text: 'Cancelar', style: 'cancel' }, { text: 'Quitar', style: 'destructive', onPress: () => persistPrepared(removePreparedMeal(loadFoodPrepared(), item.id)) }])}>
                     <Text style={styles.secondarySmallText}>Quitar</Text>
                   </Pressable>
                 </View>
