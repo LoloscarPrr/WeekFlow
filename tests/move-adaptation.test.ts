@@ -1,5 +1,6 @@
 import {
   DEFAULT_MOVE_PREFERENCES,
+  parseMoveOptionalNumber,
   declaredExternalLoadRatio,
   recommendMoveIntensity,
   recommendMoveMinutes,
@@ -217,3 +218,12 @@ equal(invalidNumbers.equipment.dumbbellsKg, null, 'carga inválida se normaliza 
 equal(invalidNumbers.equipment.kettlebellKg, null, 'NaN se normaliza a null');
 
 console.log('Move adaptation regression tests passed.');
+
+const optionalNumber = (text: string, min = 1, max = 500) => JSON.stringify(parseMoveOptionalNumber(text, min, max));
+equal(optionalNumber(' 70,5 '), '{"ok":true,"value":70.5}', 'decimal comma');
+equal(optionalNumber('70.25'), '{"ok":true,"value":70.25}', 'decimal point');
+equal(optionalNumber(' '), '{"ok":true,"value":null}', 'explicit clearing');
+for (const invalid of ['abc', '0', '501', '1e2', '0x10', '1.234', 'NaN', 'Infinity']) {
+  equal(optionalNumber(invalid), '{"ok":false}', 'invalid entry never becomes a clearing: ' + invalid);
+}
+equal(optionalNumber('0,25', 0.25, 200), '{"ok":true,"value":0.25}', 'equipment boundary');

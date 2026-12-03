@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
+import { Alert } from 'react-native';
+import { availableConfirmedMoveSlots, matchesPreparedMoveSlot } from '@/src/move/confirmedPlanSelection';
 import {
   clearActiveMoveSession,
   loadActiveMoveSession,
@@ -38,6 +40,7 @@ import {
   clearMoveRuntime,
   createMoveRuntime,
   loadMoveRuntime,
+  loadMoveFeedbackNote,
   phaseElapsedMs,
   saveMoveFeedbackNote,
   saveMoveRuntime,
@@ -45,7 +48,7 @@ import {
 } from '@/src/move/runtime';
 
 function readConfirmedMoveSlots(): WeeklyMoveSlot[] {
-  return loadConfirmedWeeklyPlan()?.moveSlots ?? [];
+  return availableConfirmedMoveSlots(loadConfirmedWeeklyPlan()?.moveSlots ?? [], localDateKey(new Date()), loadMoveHistory());
 }
 
 export const MOVE_DURATIONS = [30, 45, 60] as const;
@@ -106,8 +109,16 @@ export function useMoveController() {
   const [feedback, setFeedback] = useState<string | null>(initialRecord?.feedback ?? null);
   const [feedbackNote, setFeedbackNote] = useState('');
   const [noteSaved, setNoteSaved] = useState(false);
+  const [savedFeedbackNote, setSavedFeedbackNote] = useState('');
   const [lastRecord, setLastRecord] = useState<MoveSessionRecord | null>(initialRecord);
   const [clockMs, setClockMs] = useState(Date.now());
+  useEffect(() => {
+    if (!finished || !lastRecord?.id) return;
+    const saved = loadMoveFeedbackNote(lastRecord.id);
+    setSavedFeedbackNote(saved);
+    setFeedbackNote(saved);
+    setNoteSaved(false);
+  }, [finished, lastRecord?.id]);
   const [extraOpen, setExtraOpen] = useState(false);
   const [preparedWeekly, setPreparedWeekly] = useState<WeeklyMoveSlot | null>(null);
   // A snapshot is refreshed on screen focus; never query SQLite while rendering MovePlan.
@@ -182,8 +193,7 @@ export function useMoveController() {
     setConfirmedMoveSlots(currentSlots);
     // Returning from Brain may have replaced the selected workout: never keep its stale target.
     setPreparedWeekly((selected) => selected
-      ? currentSlots.find((slot) => slot.id === selected.id && slot.date === selected.date
-        && slot.start === selected.start && slot.durationMin === selected.durationMin) ?? null
+      ? currentSlots.find((slot) => matchesPreparedMoveSlot(slot, selected)) ?? null
       : null);
     setLastRecord(record);
     setActiveSession(active);
@@ -253,9 +263,7 @@ export function useMoveController() {
     // Always verify against current canonical state at tap time, never the cached card.
     const currentSlots = readConfirmedMoveSlots();
     setConfirmedMoveSlots(currentSlots);
-    const saved = currentSlots.find(item => item.id === slot.id
-      && item.date === slot.date && item.start === slot.start
-      && item.durationMin === slot.durationMin);
+    const saved = currentSlots.find(item => matchesPreparedMoveSlot(item, slot));
     if (!saved || ![30, 45, 60].includes(saved.durationMin)) {
       setPreparedWeekly(null);
       return false;
@@ -263,6 +271,7 @@ export function useMoveController() {
     // Legacy plans may not carry typed targets; retain existing preference.
     setPreparedWeekly(saved);
     setDuration(saved.durationMin);
+    setExtraOpen(true);
     return true;
   }
 
@@ -345,11 +354,27 @@ export function useMoveController() {
     });
   }
 
+  function changeDuration(value: number) {
+    if (activeSession) return;
+    if (preparedWeekly && value !== preparedWeekly.durationMin) setPreparedWeekly(null);
+    setDuration(value);
+  }
+
   function useRecommendation() {
-    setDuration(recommended);
+    changeDuration(recommended);
   }
 
   function startSession() {
+    if (activeSession || loadActiveMoveSession()) return;
+    if (preparedWeekly) {
+      const currentSlots = readConfirmedMoveSlots();
+      setConfirmedMoveSlots(currentSlots);
+      if (!currentSlots.some(slot => matchesPreparedMoveSlot(slot, preparedWeekly)) || duration !== preparedWeekly.durationMin) {
+        setPreparedWeekly(null);
+        Alert.alert('El entrenamiento cambió', 'Revisa tu plan semanal y vuelve a elegir la sesión antes de comenzar.');
+        return;
+      }
+    }
     if (effectivePreferences.targetMuscles.length
       && !compatibleTargetedExercises(effectivePreferences, adaptiveIntensity).length) return;
     const nowMs = Date.now();
@@ -430,7 +455,7 @@ export function useMoveController() {
   }
 
   function advanceToNextExercise() {
-    if (!activeSession || !runtime) return;
+    if (!activeSession || activeSession.paused || !runtime) return;
     if (currentStepIndex >= routine.steps.length - 1) { finishSession(true); return; }
     const nowMs = Date.now();
     const nextSession = { ...activeSession, step: currentStepIndex + 1 };
@@ -443,7 +468,7 @@ export function useMoveController() {
   }
 
   function completeCurrentExercise() {
-    if (!activeSession || !runtime) return;
+    if (!activeSession || activeSession.paused || !runtime || runtime.phase !== 'exercise') return;
     if (currentStepIndex >= routine.steps.length - 1) { finishSession(true); return; }
     if (stepDefinition.restAfterSec > 0) {
       const nowMs = Date.now();
@@ -509,8 +534,9 @@ export function useMoveController() {
   }
 
   function applyFeedback(value: string) {
+    if (!lastRecord || !MOVE_FEEDBACK.includes(value)) return;
     setFeedback(value);
-    if (!lastRecord) return;
+    if (lastRecord.feedback === value) return;
     const updated = { ...lastRecord, feedback: value, feedbackSkipped: false };
     saveMoveSession(updated);
     setLastRecord(updated);
@@ -527,7 +553,11 @@ export function useMoveController() {
 
   function saveNote() {
     if (!lastRecord) return;
-    saveMoveFeedbackNote(lastRecord.id, feedbackNote);
+    const clean = feedbackNote.trim();
+    if (clean === savedFeedbackNote) return;
+    saveMoveFeedbackNote(lastRecord.id, clean);
+    setSavedFeedbackNote(clean);
+    setFeedbackNote(clean);
     setNoteSaved(true);
   }
 
@@ -544,7 +574,7 @@ export function useMoveController() {
     activeSession,
     runtime,
     duration,
-    setDuration,
+    setDuration: changeDuration,
     finished,
     celebratingSessionId,
     clearCompletionAnimation: () => setCelebratingSessionId(null),
@@ -552,6 +582,7 @@ export function useMoveController() {
     feedbackNote,
     setFeedbackNote,
     noteSaved,
+    savedFeedbackNote,
     setNoteSaved,
     lastRecord,
     extraOpen,

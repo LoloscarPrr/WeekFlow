@@ -347,3 +347,13 @@ export function sanitizeMovePreferences(value: unknown): MovePreferences {
       : 'auto',
   };
 }
+
+/** Empty input clears an optional value; invalid non-empty input never does. */
+export function parseMoveOptionalNumber(text: string, min: number, max: number): { ok: true; value: number | null } | { ok: false } {
+  const clean = text.trim();
+  if (!clean) return { ok: true, value: null };
+  if (!/^\d+(?:[.,]\d{1,2})?$/.test(clean)) return { ok: false };
+  const value = Number(clean.replace(',', '.'));
+  if (!Number.isFinite(value) || value < min || value > max) return { ok: false };
+  return { ok: true, value: Math.round(value * 100) / 100 };
+}

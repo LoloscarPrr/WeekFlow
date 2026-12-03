@@ -6,6 +6,6 @@ assert.ok(lib.includes('prioritizeChestExercises(eligible, preferences, intensit
 assert.ok(lib.includes('preferredPushupIds(preferences)'), 'strength uses experienced/novice variation');
 assert.ok(lib.includes('const strengthBasics = MOVE_INTENSITY_RANK[intensity] >= MOVE_INTENSITY_RANK.moderada'), 'gentle intensity not overwritten');
 assert.ok(lib.includes('preferences.floorAllowed'), 'never assume floor space');
-assert.ok(ui.includes('Activa «Puedo usar suelo»'), 'UI explains why classic pushups may be hidden');
+assert.ok(ui.includes('activa «Puedo usar suelo» para incluir ejercicios como flexiones y planchas') && ui.includes('Si tienes un espacio adecuado y puedes entrenar en el suelo'), 'UI explains the floor-space requirement for classic pushups');
 assert.ok(lib.includes('moveExerciseCompatible(exercise, preferences, intensity)'), 'do not skip safety compatibility checks');
 console.log('Move classic exercise priority integration checks passed.');

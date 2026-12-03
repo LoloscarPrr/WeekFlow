@@ -8,7 +8,7 @@ const library=read('src/move/library.ts');
 ok(week.includes('🏃 Move · sesiones por semana') && week.includes('preferredSessionMinutes'),'weekly Move controls belong to Week organizer');
 ok(week.includes('saveMovePreferences(next)') && week.includes('setProposal(null)'), 'settings persist and stale preview is discarded');
 ok(!move.includes('Plan semanal de Move · pilar independiente de Hábitos'),'frequency not duplicated in Move pillar');
-ok(move.includes('Semana → Organizar semana'),'Move links user to weekly organizer');
+ok(move.includes('Semana → Planificar actividades') && week.includes('>Planificar actividades</Text>'),'Move directs users to the actual weekly activity section');
 ok(habits.includes('Alert.alert(') && habits.includes("style: 'destructive'") && habits.includes('deleteHabit(latest, habit.id)'),'explicit confirmation before permanent habit deletion');
 ok(habits.includes('removeHabitFromConfirmedWeeklyPlan(habit.id)'),'confirmed schedule pruned safely');
 ok(persistence.includes('slots.filter(slot => slot.habitId !== habitId)'),'deleted habit removed only from its own slots');

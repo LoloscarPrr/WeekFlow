@@ -1,4 +1,4 @@
-import { nextConfirmedMoveSlot } from '../src/move/confirmedPlanSelection';
+import { nextConfirmedMoveSlot, availableConfirmedMoveSlots, matchesPreparedMoveSlot } from '../src/move/confirmedPlanSelection';
 import type { WeeklyMoveSlot } from '../src/brain/weeklyPlanner';
 
 function equal(actual: unknown, expected: unknown, label: string) {
@@ -21,3 +21,12 @@ equal(nextConfirmedMoveSlot([tomorrow, today], '2026-10-28', true), tomorrow, 'f
 equal(nextConfirmedMoveSlot([today], '2026-10-28', true), undefined, 'no next session if completed today');
 equal(unchanged.length, 3, 'input not mutated');
 console.log('Move confirmed plan selection regression tests passed.');
+
+const available = availableConfirmedMoveSlots(unchanged, '2026-10-28', [{ endedEarly: false, scheduledMoveId: today.id }]);
+equal(available.length, 1, 'expired and completed slots removed');
+equal(available[0], tomorrow, 'future slot remains available');
+equal(availableConfirmedMoveSlots(unchanged, '2026-10-28', [{ endedEarly: true, scheduledMoveId: today.id }]).length, 2, 'interrupted session does not complete weekly slot');
+equal(matchesPreparedMoveSlot(today, { ...today }), true, 'unchanged copy is valid');
+equal(matchesPreparedMoveSlot(today, { ...today, durationMin: 45 }), false, 'duration change requires new preparation');
+equal(matchesPreparedMoveSlot(today, { ...today, targetMuscles: ['pecho'] }), false, 'target change requires new preparation');
+equal(matchesPreparedMoveSlot(today, { ...today, sampleExercises: ['Plancha'] }), false, 'different exercises require new preparation');

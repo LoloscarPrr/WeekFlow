@@ -27,3 +27,9 @@ export function saveMoveRuntime(runtime: MoveRuntime) { sqliteStateStore.write(R
 export function clearMoveRuntime() { sqliteStateStore.delete(RUNTIME_KEY); }
 export function phaseElapsedMs(runtime: MoveRuntime, nowMs: number) { const startedMs = Date.parse(runtime.phaseStartedAt); const currentPause = runtime.phasePausedAt ? Math.max(0, nowMs - Date.parse(runtime.phasePausedAt)) : 0; return Math.max(0, nowMs - startedMs - runtime.phasePausedTotalMs - currentPause); }
 export function saveMoveFeedbackNote(sessionId: string, note: string) { const clean = note.trim(); const current = sqliteStateStore.read<Array<{ sessionId: string; note: string; savedAt: string }>>(NOTES_KEY) ?? []; const next = current.filter((item) => item.sessionId !== sessionId); if (clean) next.unshift({ sessionId, note: clean, savedAt: new Date().toISOString() }); sqliteStateStore.write(NOTES_KEY, next.slice(0, 30)); }
+
+/** Read the note for the specific session, not the most recent unrelated note. */
+export function loadMoveFeedbackNote(sessionId: string): string {
+  const current = sqliteStateStore.read<Array<{ sessionId: string; note: string; savedAt: string }>>(NOTES_KEY);
+  return Array.isArray(current) ? current.find(item => item?.sessionId === sessionId && typeof item.note === 'string')?.note ?? '' : '';
+}
