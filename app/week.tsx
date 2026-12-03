@@ -131,7 +131,7 @@ export default function WeekScreen() {
                           <Text style={[styles.segmentText, !off && styles.segmentTextActive]}>Trabajo</Text>
                         </Pressable>
                         <Pressable style={[styles.segment, off && !(selectedWeek === 1 && !nextPrepared) && styles.segmentOffActive]} accessibilityRole="radio" accessibilityState={{ checked: off && !(selectedWeek === 1 && !nextPrepared) }} onPress={() => { if (!off || (selectedWeek === 1 && !nextPrepared)) setFreeDay(shift.day); }}>
-                          <Text style={[styles.segmentText, off && styles.segmentTextActive]}>Libre</Text>
+                          <Text style={[styles.segmentText, off && !(selectedWeek === 1 && !nextPrepared) && styles.segmentTextActive]}>Libre</Text>
                         </Pressable>
                       </View>
 
