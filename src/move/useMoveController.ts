@@ -350,6 +350,7 @@ export function useMoveController() {
   }
 
   function startSession() {
+    if (activeSession || loadActiveMoveSession()) return;
     if (effectivePreferences.targetMuscles.length
       && !compatibleTargetedExercises(effectivePreferences, adaptiveIntensity).length) return;
     const nowMs = Date.now();
@@ -430,7 +431,7 @@ export function useMoveController() {
   }
 
   function advanceToNextExercise() {
-    if (!activeSession || !runtime) return;
+    if (!activeSession || activeSession.paused || !runtime) return;
     if (currentStepIndex >= routine.steps.length - 1) { finishSession(true); return; }
     const nowMs = Date.now();
     const nextSession = { ...activeSession, step: currentStepIndex + 1 };
@@ -443,7 +444,7 @@ export function useMoveController() {
   }
 
   function completeCurrentExercise() {
-    if (!activeSession || !runtime) return;
+    if (!activeSession || activeSession.paused || !runtime || runtime.phase !== 'exercise') return;
     if (currentStepIndex >= routine.steps.length - 1) { finishSession(true); return; }
     if (stepDefinition.restAfterSec > 0) {
       const nowMs = Date.now();
@@ -509,8 +510,8 @@ export function useMoveController() {
   }
 
   function applyFeedback(value: string) {
+    if (!lastRecord || !MOVE_FEEDBACK.includes(value) || lastRecord.feedback === value) return;
     setFeedback(value);
-    if (!lastRecord) return;
     const updated = { ...lastRecord, feedback: value, feedbackSkipped: false };
     saveMoveSession(updated);
     setLastRecord(updated);
