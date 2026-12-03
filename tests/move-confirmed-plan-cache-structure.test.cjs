@@ -14,9 +14,9 @@ assert.ok(refresh.includes('setPreparedWeekly((selected)'), 'stale prepared sele
 const prepare = controller.slice(controller.indexOf('function prepareWeeklySession('), controller.indexOf('function prepareWeeklySessionById('));
 assert.ok(prepare.includes('const currentSlots = readConfirmedMoveSlots()'), 'tap validates fresh SQLite state');
 assert.ok(prepare.includes('setConfirmedMoveSlots(currentSlots)'), 'tap refreshes displayed snapshot');
-for (const part of ['item.id === slot.id', 'item.date === slot.date', 'item.start === slot.start', 'item.durationMin === slot.durationMin']) {
-  assert.ok(prepare.includes(part), 'tap-time identity check preserved: ' + part);
-}
+assert.ok(prepare.includes('matchesPreparedMoveSlot(item, slot)'), 'full slot identity validated before preparation');
+assert.ok(controller.includes('matchesPreparedMoveSlot(slot, preparedWeekly)'), 'full slot identity revalidated before starting');
+assert.ok(controller.includes('availableConfirmedMoveSlots(loadConfirmedWeeklyPlan()?.moveSlots'), 'expired and completed slots excluded');
 assert.ok(prepare.includes('setPreparedWeekly(null)'), 'stale confirmation rejected and discarded');
 assert.ok(prepare.includes('setPreparedWeekly(saved)'), 'fresh canonical slot is selected');
 const byId = controller.slice(controller.indexOf('function prepareWeeklySessionById('), controller.indexOf('function setWeeklyTargetSessions('));
