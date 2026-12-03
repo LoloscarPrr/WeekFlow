@@ -1,7 +1,6 @@
 import type { MovePreferences } from './adaptation';
 import {
   exerciseById,
-  exerciseCueForPreferences,
   moveExerciseEquipmentLabel,
   type MoveStep,
 } from './library';
@@ -54,7 +53,7 @@ export function getMoveNextStepPreview(
     detail: next.mode === 'set'
       ? `Serie ${next.setNumber ?? 1} de ${next.setCount ?? 1} · ${next.repsLabel ?? '—'} repeticiones`
       : `Trabajo · ${formatUpcomingDuration(next.durationSec)}`,
-    instruction: exerciseCueForPreferences(exercise, preferences),
+    instruction: exercise.cue,
     equipment: moveExerciseEquipmentLabel(exercise, preferences),
     circuit: [],
   };
