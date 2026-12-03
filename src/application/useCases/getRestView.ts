@@ -1,5 +1,6 @@
 import type { DayState } from '../../domain/entities/DailyState';
 import type { WeekSchedule } from '../../domain/entities/Shift';
+import { emptyWeek } from '../../domain/services/weekWindow';
 import {
   addDateMinutes,
   contextualNapSuggestion,
@@ -109,11 +110,11 @@ export function getRestView(
     })()
     : null;
 
-  const nextShift = nextWorkingShift(weekState, now, nextWeek);
+  const nextShift = nextWorkingShift(weekState, now, nextWeek ?? emptyWeek());
   const nextRest = nextShift
     ? restWindowForShift(dayState, nextShift.shift, new Date(nextShift.startAt))
     : null;
-  const napSuggestion = nextRest && !shiftActive
+  const napSuggestion = nextRest && !shiftActive && !recoveryPlan
     ? contextualNapSuggestion(dayState, nextRest, now)
     : null;
 
@@ -132,7 +133,7 @@ export function getRestView(
     contextCopy = 'Según tu horario, estás dentro de una jornada. Los horarios de descanso son estimaciones.';
     contextMeta = `Salida programada · ${formatDayTime(activeEnd)}`;
   } else if (recoveryPlan) {
-    heroTitle = 'Ahora toca bajar revoluciones.';
+    heroTitle = 'Recuperación después de la noche';
     contextTitle = 'Recuperación post-turno nocturno';
     contextCopy = 'La recuperación se calcula desde tu salida registrada o, si no la registraste, desde el fin previsto del turno.';
     contextMeta = `Casa aprox. ${formatRelativeTime(recoveryPlan.homeAt, now)} · descanso orientativo ${formatRelativeTime(recoveryPlan.sleepAt, now)}`;
