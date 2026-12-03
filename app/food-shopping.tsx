@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Brand } from '@/src/components/Brand';
 import { PillarTabs } from '@/src/components/PillarTabs';
 import { mergeFoodPantry } from '@/src/food/pantry';
@@ -35,17 +35,17 @@ export default function FoodShoppingScreen() {
   }
 
   function toggle(item: FoodShoppingItem) {
-    persist(items.map((candidate) =>
+    persist(loadFoodShopping().map((candidate) =>
       candidate.key === item.key ? { ...candidate, checked: !candidate.checked } : candidate,
     ));
   }
 
   function remove(key: string) {
-    persist(items.filter((item) => item.key !== key));
+    persist(loadFoodShopping().filter((item) => item.key !== key));
   }
 
   function addToPantry(item: FoodShoppingItem) {
-    const nextPantry = saveFoodPantry(mergeFoodPantry(pantry, [{ key: item.key, label: item.label }]));
+    const nextPantry = saveFoodPantry(mergeFoodPantry(loadFoodPantry(), [{ key: item.key, label: item.label }]));
     setPantry(nextPantry);
   }
 
@@ -53,7 +53,7 @@ export default function FoodShoppingScreen() {
     const alreadyInPantry = pantryKeys.has(item.key);
     return (
       <View key={item.key} style={styles.row}>
-        <Pressable style={[styles.check, item.checked && styles.checkActive]} onPress={() => toggle(item)}>
+        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: item.checked }} accessibilityLabel={item.label} style={[styles.check, item.checked && styles.checkActive]} onPress={() => toggle(item)}>
           <Text style={[styles.checkText, item.checked && styles.checkTextActive]}>{item.checked ? '✓' : ''}</Text>
         </Pressable>
         <View style={styles.rowCopy}>
@@ -88,7 +88,7 @@ export default function FoodShoppingScreen() {
         <PillarTabs active="food" />
 
         <Text style={styles.eyebrow}>FOOD · COMPRAS</Text>
-        <Text style={styles.title}>Compra solo lo que realmente falta.</Text>
+        <Text style={styles.title}>Lista de compras</Text>
         <Text style={styles.copy}>
           Los faltantes llegan desde recetas que elegiste. Marcar algo como comprado no modifica tu despensa hasta que tú lo confirmes.
         </Text>
@@ -122,7 +122,7 @@ export default function FoodShoppingScreen() {
         ) : null}
 
         {bought.length ? (
-          <Pressable style={styles.clearButton} onPress={() => persist(items.filter((item) => !item.checked))}>
+          <Pressable style={styles.clearButton} onPress={() => Alert.alert('¿Limpiar comprados?', 'Quita los productos comprados de la lista. Tu despensa no se modifica.', [{ text: 'Cancelar', style: 'cancel' }, { text: 'Limpiar', style: 'destructive', onPress: () => persist(loadFoodShopping().filter(item => !item.checked)) }])}>
             <Text style={styles.clearText}>Limpiar comprados</Text>
           </Pressable>
         ) : null}
