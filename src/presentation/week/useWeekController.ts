@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
+import { Alert } from 'react-native';
 import { getWeekSummary } from '@/src/application/useCases/getWeekView';
 import {
   completeWeekRitual, removeImportantMoment, setWeekWorkDay,
@@ -121,12 +122,13 @@ export function useWeekController() {
     refreshScheduledReminders();
   }, [selectedWeek]);
   const completeRitual = useCallback(() => {
-    setWeek(current => {
-      const next = completeWeekRitual(current, new Date().toISOString());
-      saveEditedWeek(next);
-      return next;
-    });
-  }, [saveEditedWeek]);
+    if (mondayKey(new Date()) !== visibleMonday) { refreshWeek(); return false; }
+    const next = completeWeekRitual(week, new Date().toISOString());
+    if (next === week) return false;
+    saveEditedWeek(next);
+    setWeek(next);
+    return true;
+  }, [week, visibleMonday, refreshWeek, saveEditedWeek]);
 
   const copyCurrentToNext = useCallback(() => {
     const current = loadWeekState();
@@ -149,18 +151,23 @@ export function useWeekController() {
     setTimePicker({ day, field, value: dateFromTime(value, field === 'start' ? '09:00' : '17:00') });
   }, []);
   const applyPickedTime = useCallback((selectedDate: Date) => {
-    setTimePicker(current => {
-      if (!current) return null;
-      const value = timeFromDate(selectedDate);
-      setWeek(weekCurrent => {
-        const patch = current.field === 'start' ? { start: value } : { end: value };
-        const next = updateWeekShift(weekCurrent, current.day, patch);
-        saveEditedWeek(next);
-        return next;
-      });
-      return null;
-    });
-  }, [saveEditedWeek]);
+    const target = timePicker;
+    setTimePicker(null);
+    if (!target || !Number.isFinite(selectedDate.getTime())) return;
+    if (mondayKey(new Date()) !== visibleMonday) { refreshWeek(); return; }
+    const shift = week.shifts.find(item => item.day === target.day);
+    if (!shift || shift.type === 'off') return;
+    const value = timeFromDate(selectedDate);
+    if (value === shift[target.field]) return;
+    if (value === shift[target.field === 'start' ? 'end' : 'start']) {
+      Alert.alert('Revisa las horas', 'La entrada y la salida no pueden ser iguales. Para un turno nocturno, elige una salida del día siguiente.');
+      return;
+    }
+    const patch = target.field === 'start' ? { start: value } : { end: value };
+    const next = updateWeekShift(week, target.day, patch);
+    saveEditedWeek(next);
+    setWeek(next);
+  }, [timePicker, week, visibleMonday, refreshWeek, saveEditedWeek]);
   const closeTimePicker = useCallback(() => setTimePicker(null), []);
   return {
     week, currentWeek, selectedWeek, selectedMonday, nextPrepared,
