@@ -35,7 +35,7 @@ assert.match(moveFeedback, /play=\{!lastRecord\.endedEarly && celebratingSession
   'feedback animation is bound to the completed session identity');
 assert.match(moveFeedback, /onComplete=\{clearCompletionAnimation\}/, 'animation clears ephemeral trigger');
 
-assert.match(week, /onPress=\{\(\) => \{ completeRitual\(\); setCelebratingWeek\(selectedMonday\); \}\}/,
+assert.match(week, /if \(completeRitual\(\)\) setCelebratingWeek\(selectedMonday\)/,
   'animation only follows manual weekly ritual confirmation');
 assert.match(week, /play=\{celebratingWeek === selectedMonday\}/, 'weekly motion tied to selected Monday');
 assert.match(week, /useFocusEffect\(useCallback\(\(\) => \(\) => setCelebratingWeek\(null\), \[\]\)\)/,
