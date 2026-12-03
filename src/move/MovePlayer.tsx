@@ -108,7 +108,7 @@ export function MovePlayer({ move }: { move: MoveController }) {
             </>
           ) : isAmrap ? (
             <View style={styles.amrapBox}>
-              <Text style={styles.amrapTitle}>REPETIR DURANTE 5 MIN</Text>
+              <Text style={styles.amrapTitle}>REPETIR DURANTE {formatMoveTime(stepDefinition.durationSec)}</Text>
               {(stepDefinition.circuit ?? []).map((item) => (
                 <View key={item.exercise.id} style={styles.amrapRow}>
                   <Text style={styles.amrapExercise}>{item.exercise.icon} {item.exercise.title}</Text>
@@ -151,6 +151,8 @@ export function MovePlayer({ move }: { move: MoveController }) {
           <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${overallPercent}%` }]} /></View>
 
           <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: activeSession.paused }}
             style={[styles.primaryButton, activeSession.paused && styles.disabled]}
             onPress={resting ? advanceToNextExercise : completeCurrentExercise}
             disabled={activeSession.paused}
@@ -164,7 +166,7 @@ export function MovePlayer({ move }: { move: MoveController }) {
                     ? 'Terminar ronda'
                     : currentStepIndex === routine.steps.length - 1
                       ? 'Terminar ejercicio'
-                      : 'Siguiente'}
+                      : 'Ejercicio completado'}
             </Text>
           </Pressable>
 
@@ -179,8 +181,8 @@ export function MovePlayer({ move }: { move: MoveController }) {
           ) : null}
 
           <View style={styles.sessionActions}>
-            <Pressable style={styles.linkButton} onPress={togglePause}><Text style={styles.linkText}>{activeSession.paused ? 'Continuar' : 'Pausar'}</Text></Pressable>
-            <Pressable style={styles.linkButton} onPress={() => finishSession(false)}><Text style={styles.linkText}>Terminar sesión</Text></Pressable>
+            <Pressable accessibilityRole="button" style={styles.linkButton} onPress={togglePause}><Text style={styles.linkText}>{activeSession.paused ? 'Continuar' : 'Pausar'}</Text></Pressable>
+            <Pressable accessibilityRole="button" style={styles.linkButton} onPress={() => finishSession(false)}><Text style={styles.linkText}>Finalizar antes de tiempo</Text></Pressable>
           </View>
 
           {activeSession.paused ? <Text style={styles.pauseCopy}>En pausa. Ni el ejercicio ni el tiempo de sesión avanzan.</Text> : null}
