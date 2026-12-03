@@ -64,7 +64,7 @@ function readAssistantContext(now = new Date()) {
     moveDoneToday: moveSessionDoneToday(now),
     now,
   });
-  const restView = getRestView(dayState, weekState, now);
+  const restView = getRestView(dayState, weekState, now, loadWeekStateForOffset(1), loadPreviousWeekState());
 
   return {
     ...buildAssistantRealState({
@@ -170,7 +170,7 @@ export function useAssistantController() {
       const weekState = loadWeekState();
       const doneToday = moveSessionDoneToday(now);
       const nowView = getNowView({ dayState, weekState, moveDoneToday: doneToday, now });
-      const restView = getRestView(dayState, weekState, now);
+      const restView = getRestView(dayState, weekState, now, loadWeekStateForOffset(1), loadPreviousWeekState());
       const preferences = loadMovePreferences();
       const last = loadMoveHistory()[0];
       const answer = answerDayAdvice(guidance, {
