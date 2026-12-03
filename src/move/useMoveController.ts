@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
+import { Alert } from 'react-native';
+import { availableConfirmedMoveSlots, matchesPreparedMoveSlot } from '@/src/move/confirmedPlanSelection';
 import {
   clearActiveMoveSession,
   loadActiveMoveSession,
@@ -46,7 +48,7 @@ import {
 } from '@/src/move/runtime';
 
 function readConfirmedMoveSlots(): WeeklyMoveSlot[] {
-  return loadConfirmedWeeklyPlan()?.moveSlots ?? [];
+  return availableConfirmedMoveSlots(loadConfirmedWeeklyPlan()?.moveSlots ?? [], localDateKey(new Date()), loadMoveHistory());
 }
 
 export const MOVE_DURATIONS = [30, 45, 60] as const;
@@ -191,8 +193,7 @@ export function useMoveController() {
     setConfirmedMoveSlots(currentSlots);
     // Returning from Brain may have replaced the selected workout: never keep its stale target.
     setPreparedWeekly((selected) => selected
-      ? currentSlots.find((slot) => slot.id === selected.id && slot.date === selected.date
-        && slot.start === selected.start && slot.durationMin === selected.durationMin) ?? null
+      ? currentSlots.find((slot) => matchesPreparedMoveSlot(slot, selected)) ?? null
       : null);
     setLastRecord(record);
     setActiveSession(active);
@@ -262,9 +263,7 @@ export function useMoveController() {
     // Always verify against current canonical state at tap time, never the cached card.
     const currentSlots = readConfirmedMoveSlots();
     setConfirmedMoveSlots(currentSlots);
-    const saved = currentSlots.find(item => item.id === slot.id
-      && item.date === slot.date && item.start === slot.start
-      && item.durationMin === slot.durationMin);
+    const saved = currentSlots.find(item => matchesPreparedMoveSlot(item, slot));
     if (!saved || ![30, 45, 60].includes(saved.durationMin)) {
       setPreparedWeekly(null);
       return false;
@@ -367,6 +366,15 @@ export function useMoveController() {
 
   function startSession() {
     if (activeSession || loadActiveMoveSession()) return;
+    if (preparedWeekly) {
+      const currentSlots = readConfirmedMoveSlots();
+      setConfirmedMoveSlots(currentSlots);
+      if (!currentSlots.some(slot => matchesPreparedMoveSlot(slot, preparedWeekly)) || duration !== preparedWeekly.durationMin) {
+        setPreparedWeekly(null);
+        Alert.alert('El entrenamiento cambió', 'Revisa tu plan semanal y vuelve a elegir la sesión antes de comenzar.');
+        return;
+      }
+    }
     if (effectivePreferences.targetMuscles.length
       && !compatibleTargetedExercises(effectivePreferences, adaptiveIntensity).length) return;
     const nowMs = Date.now();
