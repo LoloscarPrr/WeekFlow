@@ -152,12 +152,12 @@ export function MovePlan({ move }: { move: MoveController }) {
             onPress={() => { if (!prepareWeeklySession(plannedMove)) Alert.alert('Entrenamiento no disponible', 'El plan cambió. Revisa los entrenamientos de tu semana.'); }}
           >
             <Text style={styles.recommendUseText}>Preparar sesión · {plannedMove.durationMin} min</Text>
-          </Pressable> : <Text style={styles.preferenceCopy}>Entrenamiento preparado. Puedes iniciarlo desde el botón de abajo.</Text>}
+          </Pressable> : <Text style={styles.preferenceCopy}>Entrenamiento preparado. Puedes iniciarlo desde el botón de abajo. Si cambias la duración o los músculos, prepararás una sesión libre.</Text>}
         </View>
       ) : null}
       {doneToday && !extraOpen && lastRecord ? (
         <View style={styles.doneTodayCard}>
-          <Text style={styles.doneTodayIcon}>✓</Text>
+          <Text style={styles.doneTodayIcon}>{lastRecord.endedEarly ? '•' : '✓'}</Text>
           <View style={{ flex: 1 }}>
             <Text style={styles.doneTodayTitle}>{lastRecord.endedEarly ? 'Sesión interrumpida hoy' : 'Entrenamiento completado hoy'}</Text>
             <Text style={styles.doneTodayCopy}>{moveRecordDuration(lastRecord)}{lastRecord.feedback ? ` · ${lastRecord.feedback}` : ''}</Text>
