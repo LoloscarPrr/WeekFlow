@@ -24,7 +24,7 @@ assert.match(move, /onPress=\{\(\) => router\.push\('\/move-library'\)\}/, 'exer
 assert.match(moveStyles, /duration: \{ flex: 1, minHeight: 48/, 'duration options remain touchable');
 
 assert.match(week, /\{summary\.workDays\} jornadas/, 'week summary stays visible in one compact line');
-assert.match(week, /<WeeklyPlannerPreview week=\{currentWeek\} selectedWeek=\{selectedWeek\} \/>/,
+assert.match(week, /<WeeklyPlannerPreview key=\{JSON\.stringify\(\[selectedMonday, week\.shifts, currentWeek\.shifts, currentWeek\.importantMoments\]\)\} week=\{currentWeek\} selectedWeek=\{selectedWeek\} \/>/,
   'planner receives current canonical tab selection');
 assert.match(week, /accessibilityLabel="Duración de colación, entre 0 y 180 minutos"/,
   'compact meal break still exposes range to accessibility');

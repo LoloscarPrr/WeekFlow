@@ -75,10 +75,11 @@ export default function WeekScreen() {
             {([0, 1] as const).map((offset) => (
               <Pressable
                 key={offset}
-                accessibilityRole="button"
+                accessibilityRole="tab"
+                accessibilityState={{ selected: selectedWeek === offset }}
                 accessibilityLabel={offset === 0 ? 'Editar horario de esta semana' : 'Editar horario de la próxima semana'}
                 style={[styles.weekTab, selectedWeek === offset && styles.weekTabActive]}
-                onPress={() => { setCelebratingWeek(null); selectWeek(offset); }}
+                onPress={() => { if (selectedWeek !== offset) { setCelebratingWeek(null); selectWeek(offset); } }}
               >
                 <Text style={[styles.weekTabText, selectedWeek === offset && styles.weekTabTextActive]}>
                   {offset === 0 ? 'Esta semana' : 'Próxima semana'}
@@ -87,7 +88,7 @@ export default function WeekScreen() {
             ))}
           </View>
           {selectedWeek === 1 && !nextPrepared ? (
-            <Text style={styles.nextHint}>Próxima semana sin horario. Copia la actual o edita los días.</Text>
+            <Text style={styles.nextHint}>Aún no has preparado el horario. Puedes copiar esta semana o editar los días. Al guardar el primer cambio, los demás días quedarán libres inicialmente; revísalos antes de planificar.</Text>
           ) : null}
           {selectedWeek === 1 ? (
             <Pressable accessibilityRole="button" style={styles.copyWeekButton} onPress={() => {
@@ -105,7 +106,7 @@ export default function WeekScreen() {
             </Pressable>
           ) : null}
 
-          <Text style={styles.summaryLine}>{summary.workDays} jornadas · {summary.freeDays} libres · {summary.total} programadas</Text>
+          {selectedWeek === 1 && !nextPrepared ? <Text style={styles.summaryLine}>Horario pendiente de preparar</Text> : <Text style={styles.summaryLine}>{summary.workDays} jornadas · {summary.freeDays} libres · {summary.total} programadas</Text>}
 
           <View style={styles.daysCard}>
             {week.shifts.map((shift, index) => {
@@ -113,11 +114,11 @@ export default function WeekScreen() {
               const open = editingDay === shift.day;
               return (
                 <View key={shift.day} style={[styles.dayBlock, index === 6 && styles.dayBlockLast]}>
-                  <Pressable style={styles.dayRow} onPress={() => toggleEditingDay(shift.day)}>
+                  <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} style={styles.dayRow} onPress={() => toggleEditingDay(shift.day)}>
                     <View>
                       <Text style={styles.day}>{DAYS[shift.day]}</Text>
                       <Text style={[styles.dayShift, off && styles.dayOff]}>
-                        {shiftSummaryLabel(shift)}
+                        {selectedWeek === 1 && !nextPrepared ? 'Sin definir' : shiftSummaryLabel(shift)}
                       </Text>
                     </View>
                     <Text style={[styles.chevron, open && styles.chevronOpen]}>⌄</Text>
@@ -126,11 +127,11 @@ export default function WeekScreen() {
                   {open ? (
                     <View style={styles.editor}>
                       <View style={styles.segmented}>
-                        <Pressable style={[styles.segment, !off && styles.segmentActive]} onPress={() => setWorkDay(shift.day)}>
+                        <Pressable style={[styles.segment, !off && styles.segmentActive]} accessibilityRole="radio" accessibilityState={{ checked: !off }} onPress={() => { if (off) setWorkDay(shift.day); }}>
                           <Text style={[styles.segmentText, !off && styles.segmentTextActive]}>Trabajo</Text>
                         </Pressable>
-                        <Pressable style={[styles.segment, off && styles.segmentOffActive]} onPress={() => setFreeDay(shift.day)}>
-                          <Text style={[styles.segmentText, off && styles.segmentTextActive]}>Libre</Text>
+                        <Pressable style={[styles.segment, off && !(selectedWeek === 1 && !nextPrepared) && styles.segmentOffActive]} accessibilityRole="radio" accessibilityState={{ checked: off && !(selectedWeek === 1 && !nextPrepared) }} onPress={() => { if (!off || (selectedWeek === 1 && !nextPrepared)) setFreeDay(shift.day); }}>
+                          <Text style={[styles.segmentText, off && !(selectedWeek === 1 && !nextPrepared) && styles.segmentTextActive]}>Libre</Text>
                         </Pressable>
                       </View>
 
@@ -149,7 +150,7 @@ export default function WeekScreen() {
                           </View>
                           <View style={styles.breakRow}>
                             <View style={{ flex: 1 }}>
-                              <Text style={styles.breakTitle}>Colación</Text>
+                              <Text style={styles.breakTitle}>Colación (0–180 min)</Text>
                             </View>
                             <View style={styles.breakInputWrap}>
                               <TextInput
@@ -186,7 +187,7 @@ export default function WeekScreen() {
             <Text style={styles.nextHint}>Los eventos con fecha se conservan entre semanas y se editan desde «Esta semana».</Text>
           )}
 
-          <WeeklyPlannerPreview week={currentWeek} selectedWeek={selectedWeek} />
+          <WeeklyPlannerPreview key={JSON.stringify([selectedMonday, week.shifts, currentWeek.shifts, currentWeek.importantMoments])} week={currentWeek} selectedWeek={selectedWeek} />
 
           <View style={[styles.ritualCard, week.organizedAt ? styles.ritualCardDone : null]}>
             <View style={styles.ritualStatusRow}>
@@ -197,12 +198,16 @@ export default function WeekScreen() {
                 />
               ) : null}
               <Text style={[styles.ritualEyebrow, week.organizedAt ? styles.ritualEyebrowDone : null]}>
-                {week.organizedAt ? 'SEMANA ORGANIZADA' : 'RITUAL DE LA SEMANA'}
+                {week.organizedAt ? 'HORARIO REVISADO' : 'REVISAR HORARIO'}
               </Text>
             </View>
             {!week.organizedAt ? (
-              <Pressable style={styles.ritualButton} onPress={() => { completeRitual(); setCelebratingWeek(selectedMonday); }}>
-                <Text style={styles.ritualButtonText}>Listo, organizar semana</Text>
+              <Pressable style={styles.ritualButton} onPress={() => {
+                if (selectedWeek === 1 && !nextPrepared) {
+                  Alert.alert('¿Toda la semana libre?', 'Confirma solo si no tienes turnos de trabajo en ninguno de los siete días.', [{ text: 'Cancelar', style: 'cancel' }, { text: 'Confirmar semana libre', onPress: () => { if (completeRitual()) setCelebratingWeek(selectedMonday); } }]);
+                } else if (completeRitual()) setCelebratingWeek(selectedMonday);
+              }}>
+                <Text style={styles.ritualButtonText}>{selectedWeek === 1 && !nextPrepared ? 'Confirmar semana libre' : 'Marcar horario revisado'}</Text>
               </Pressable>
             ) : null}
           </View>

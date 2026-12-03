@@ -62,7 +62,7 @@ export function ImportantEventCard({ moments, onSave, onDelete }: Props) {
     <View style={styles.card}>
       <View style={styles.headingRow}>
         <Text style={styles.heading}>Eventos importantes{sortedMoments.length ? ` · ${sortedMoments.length}` : ''}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel={adding ? 'Cancelar nuevo evento' : 'Agregar evento importante'} accessibilityState={{ expanded: adding }} style={styles.addButton} onPress={() => { setAdding((value) => !value); setTitle(''); }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={adding ? 'Cancelar nuevo evento' : 'Agregar evento importante'} accessibilityState={{ expanded: adding }} style={styles.addButton} onPress={() => { setAdding((value) => !value); setTitle(''); setWhen(defaultImportantEventWhen()); setPicker(null); }}>
           <Text style={styles.addText}>{adding ? 'Cancelar' : '+ Agregar'}</Text>
         </Pressable>
       </View>
@@ -117,7 +117,7 @@ export function ImportantEventCard({ moments, onSave, onDelete }: Props) {
                 accessibilityLabel={`Eliminar ${moment.title}`}
                 hitSlop={6}
                 style={styles.deleteButton}
-                onPress={() => onDelete(moment.id)}
+                onPress={() => Alert.alert('¿Eliminar este evento?', `${moment.title} · ${numericLocalDateLabel(moment.date)} a las ${moment.time}`, [{ text: 'Cancelar', style: 'cancel' }, { text: 'Eliminar', style: 'destructive', onPress: () => onDelete(moment.id) }])}
               >
                 <Text style={styles.deleteText}>×</Text>
               </Pressable>

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
 import { syncLivePlanReminders } from '@/src/services/notifications';
 import { Alert } from 'react-native';
 import {
@@ -31,6 +32,13 @@ export function WeeklyPlannerPreview({ week, selectedWeek = 0 }: { week: WeekSch
     setConfirmed(loadConfirmedWeeklyPlanForOffset(selectedWeek));
   }, [selectedWeek]);
   const [movePreferences, setMovePreferences] = useState(() => loadMovePreferences());
+  useFocusEffect(useCallback(() => {
+    setProposal(null);
+    setConfirmed(loadConfirmedWeeklyPlanForOffset(selectedWeek));
+    setMovePreferences(loadMovePreferences());
+  }, [selectedWeek]));
+  const reviewRequired = confirmedWeekNeedsReview(selectedWeek);
+  const canPreview = selectedWeek === 0 || hasPreparedNextWeek();
 
   function configureMove(patch: Partial<typeof movePreferences>) {
     const next = sanitizeMovePreferences({ ...loadMovePreferences(), ...patch });
@@ -51,7 +59,7 @@ export function WeeklyPlannerPreview({ week, selectedWeek = 0 }: { week: WeekSch
     setConfirmed(result.plan || null);
     setProposal(null);
     void syncLivePlanReminders().catch(error => console.warn('Could not synchronize confirmed habit reminders', error));
-    Alert.alert('Semana confirmada', 'Las sesiones quedaron guardadas sin borrar tus hábitos ni el historial.');
+    Alert.alert('Actividades confirmadas', 'Guardamos tu plan de entrenamientos y hábitos. Tu horario de trabajo no cambió.');
   }
   function preview() {
     if (selectedWeek === 1 && !hasPreparedNextWeek()) {
@@ -74,8 +82,9 @@ export function WeeklyPlannerPreview({ week, selectedWeek = 0 }: { week: WeekSch
   }
   return (
     <View style={styles.card}>
-      <Text style={styles.title}>Organizar semana</Text>
-      {confirmed ? <Text style={styles.summary}>✓ Plan confirmado · {confirmed.moveSlots?.length ?? 0} Move · {confirmed.slots.length} hábitos</Text> : null}
+      <Text style={styles.title}>Planificar actividades</Text>
+      <Text style={styles.copy}>Revisa tu horario y luego elige una propuesta de entrenamientos y hábitos.</Text>
+      {confirmed && !reviewRequired ? <Text style={styles.summary}>✓ Plan confirmado · {confirmed.moveSlots?.length ?? 0} Move · {confirmed.slots.length} hábitos</Text> : null}
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: settingsOpen }} style={styles.settingsToggle} onPress={() => setSettingsOpen((open) => !open)}>
         <Text style={styles.settingsText}>Move · {movePreferences.weeklyTargetSessions} por semana · {movePreferences.preferredSessionMinutes} min</Text>
         <Text style={styles.settingsArrow}>{settingsOpen ? '−' : '+'}</Text>
@@ -109,17 +118,18 @@ export function WeeklyPlannerPreview({ week, selectedWeek = 0 }: { week: WeekSch
         </View>
       </View>
       ) : null}
-      {confirmedWeekNeedsReview(selectedWeek) ? (
+      {reviewRequired ? (
         <Text style={styles.warning}>Tu horario o las condiciones de tu plan cambiaron. Revisa y confirma una nueva propuesta para mantener tus actividades y recordatorios al día.</Text>
       ) : null}
-      <Pressable accessibilityRole="button" style={styles.button} onPress={preview}>
+      {!canPreview ? <Text style={styles.copy}>Prepara el horario de la próxima semana para ver una propuesta.</Text> : null}
+      <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canPreview }} disabled={!canPreview} style={[styles.button, !canPreview && { opacity: 0.45 }]} onPress={preview}>
         <Text style={styles.buttonText}>{proposal ? 'Volver a calcular' : 'Ver propuesta semanal'}</Text>
       </Pressable>
       {proposal ? (
         <View style={styles.result}>
           <Text style={styles.heading}>{proposal.moveSlots.length} Move + {proposal.slots.length} hábitos · Semana del {label(proposal.weekStart)}</Text>
           {proposal.slots.length === 0 && proposal.moveSlots.length === 0
-            ? <Text style={styles.copy}>No encontramos tiempo disponible para tus entrenamientos y hábitos con el horario actual.</Text> : null}
+            ? <Text style={styles.copy}>No hay nuevas actividades en esta propuesta. Revisa tus objetivos y los avisos de abajo.</Text> : null}
           {proposal.moveSummary ? (
             <Text style={styles.heading}>🏃 Move · {proposal.moveSummary.completed + proposal.moveSummary.scheduled}/{proposal.moveSummary.requested} sesiones semanales cubiertas</Text>
           ) : null}
@@ -147,7 +157,7 @@ export function WeeklyPlannerPreview({ week, selectedWeek = 0 }: { week: WeekSch
           ))}
           <Text style={styles.foot}>Revisa toda la propuesta. Confirmar guarda sesiones de Move y Hábitos como plan semanal. No cambia turnos, preferencias Move, sueño, ejercicios realizados ni hábitos originales.</Text>
           <Pressable accessibilityRole="button" style={styles.button} onPress={confirm}>
-            <Text style={styles.buttonText}>Confirmar y guardar semana</Text>
+            <Text style={styles.buttonText}>Confirmar actividades</Text>
           </Pressable>
           <Pressable accessibilityRole="button" style={styles.discard} onPress={() => setProposal(null)}>
             <Text style={styles.discardText}>Descartar propuesta</Text>
