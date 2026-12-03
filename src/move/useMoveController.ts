@@ -38,6 +38,7 @@ import {
   clearMoveRuntime,
   createMoveRuntime,
   loadMoveRuntime,
+  loadMoveFeedbackNote,
   phaseElapsedMs,
   saveMoveFeedbackNote,
   saveMoveRuntime,
@@ -106,8 +107,16 @@ export function useMoveController() {
   const [feedback, setFeedback] = useState<string | null>(initialRecord?.feedback ?? null);
   const [feedbackNote, setFeedbackNote] = useState('');
   const [noteSaved, setNoteSaved] = useState(false);
+  const [savedFeedbackNote, setSavedFeedbackNote] = useState('');
   const [lastRecord, setLastRecord] = useState<MoveSessionRecord | null>(initialRecord);
   const [clockMs, setClockMs] = useState(Date.now());
+  useEffect(() => {
+    if (!finished || !lastRecord?.id) return;
+    const saved = loadMoveFeedbackNote(lastRecord.id);
+    setSavedFeedbackNote(saved);
+    setFeedbackNote(saved);
+    setNoteSaved(false);
+  }, [finished, lastRecord?.id]);
   const [extraOpen, setExtraOpen] = useState(false);
   const [preparedWeekly, setPreparedWeekly] = useState<WeeklyMoveSlot | null>(null);
   // A snapshot is refreshed on screen focus; never query SQLite while rendering MovePlan.
@@ -263,6 +272,7 @@ export function useMoveController() {
     // Legacy plans may not carry typed targets; retain existing preference.
     setPreparedWeekly(saved);
     setDuration(saved.durationMin);
+    setExtraOpen(true);
     return true;
   }
 
@@ -345,8 +355,14 @@ export function useMoveController() {
     });
   }
 
+  function changeDuration(value: number) {
+    if (activeSession) return;
+    if (preparedWeekly && value !== preparedWeekly.durationMin) setPreparedWeekly(null);
+    setDuration(value);
+  }
+
   function useRecommendation() {
-    setDuration(recommended);
+    changeDuration(recommended);
   }
 
   function startSession() {
@@ -528,7 +544,11 @@ export function useMoveController() {
 
   function saveNote() {
     if (!lastRecord) return;
-    saveMoveFeedbackNote(lastRecord.id, feedbackNote);
+    const clean = feedbackNote.trim();
+    if (clean === savedFeedbackNote) return;
+    saveMoveFeedbackNote(lastRecord.id, clean);
+    setSavedFeedbackNote(clean);
+    setFeedbackNote(clean);
     setNoteSaved(true);
   }
 
@@ -545,7 +565,7 @@ export function useMoveController() {
     activeSession,
     runtime,
     duration,
-    setDuration,
+    setDuration: changeDuration,
     finished,
     celebratingSessionId,
     clearCompletionAnimation: () => setCelebratingSessionId(null),
@@ -553,6 +573,7 @@ export function useMoveController() {
     feedbackNote,
     setFeedbackNote,
     noteSaved,
+    savedFeedbackNote,
     setNoteSaved,
     lastRecord,
     extraOpen,
