@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Brand } from '@/src/components/Brand';
 import type { FoodRecipe } from '@/src/food/recipes';
@@ -25,6 +25,7 @@ export function FoodGuidedRecipe({
 }) {
   const [started, setStarted] = useState(false);
   const [step, setStep] = useState(0);
+  const completed = useRef(false);
   const lastStep = step === recipe.steps.length - 1;
   const progress = started ? Math.round(((step + 1) / recipe.steps.length) * 100) : 0;
   const prepTarget = mode === 'prep' ? Math.max(recipe.portions, prepPortions ?? recipe.portions) : recipe.portions;
@@ -35,7 +36,10 @@ export function FoodGuidedRecipe({
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.top}>
           <Brand />
-          <Pressable onPress={onCancel} style={styles.closeButton}>
+          <Pressable accessibilityRole="button" onPress={() => {
+            if (!started) { onCancel(); return; }
+            Alert.alert('¿Salir de la receta?', 'No se guardará ninguna comida ni preparación.', [{ text: 'Continuar cocinando', style: 'cancel' }, { text: 'Salir', style: 'destructive', onPress: onCancel }]);
+          }} style={styles.closeButton}>
             <Text style={styles.closeText}>Salir</Text>
           </Pressable>
         </View>
@@ -120,8 +124,11 @@ export function FoodGuidedRecipe({
               <Pressable
                 style={styles.primaryInline}
                 onPress={() => {
-                  if (lastStep) onComplete();
-                  else setStep((value) => value + 1);
+                  if (lastStep) {
+                    if (completed.current) return;
+                    completed.current = true;
+                    try { onComplete(); } catch { completed.current = false; Alert.alert('No se pudo guardar', 'Intenta nuevamente.'); }
+                  } else setStep((value) => Math.min(recipe.steps.length - 1, value + 1));
                 }}
               >
                 <Text style={styles.primaryText}>
@@ -133,7 +140,7 @@ export function FoodGuidedRecipe({
             <Text style={styles.helper}>
               {mode === 'prep'
                 ? 'Al finalizar, WeekFlow guardará las porciones como preparadas; no las registrará como comidas hasta que realmente consumas una.'
-                : 'WeekFlow te guía paso a paso. Si necesitas cambiar un ingrediente, usa una sustitución de arriba o vuelve y elige otra opción.'}
+                : 'Registra la comida solo cuando realmente la hayas consumido.'}
             </Text>
           </>
         )}
