@@ -403,3 +403,48 @@ assert.equal(staleDiscard.discard(true),'conflict');
 assert.equal(undoCoreRestore(store,true),'undone');
 assert.equal(store.readRaw('user-profile'),null);
 console.log('Combined backup restore, checkpoint discard and stale confirmation tests passed (mock native database).');
+
+ // Exercise the production prepared-portion transaction against the mocked native DB.
+const foodPrepApi = load('src/food/prep.ts', name => {
+  if (name === './recommendations') return {};
+  throw Error('unexpected import ' + name);
+});
+const foodPersistence = load('src/state/persistence.ts', name => {
+  if (name.endsWith('/SQLiteStateStore')) return { sqliteStateStore: store };
+  if (name.endsWith('/food/prep')) return foodPrepApi;
+  if (name.endsWith('/food/pantry')) return pantry;
+  if (name.endsWith('/defaults')) return defaults;
+  if (name.endsWith('/shiftSchedule')) return { localDateKey: calendar.localDateKey };
+  // Remaining imports are unused by this transaction.
+  return {};
+});
+rows.clear();
+const eatenAt = new Date(2026, 11, 3, 20, 0);
+store.write('food-prepared', [foodPrepApi.createPreparedMeal({ id:'rice', title:'Arroz', icon:'🍚' }, 2, eatenAt, 'prep-test')]);
+store.write('food-history', []);
+const beforePortions = rows.get('food-prepared');
+const beforeHistory = rows.get('food-history');
+failKey = 'food-history';
+assert.throws(() => foodPersistence.recordPreparedPortion('prep-test', eatenAt), /simulated write failure/);
+assert.equal(rows.get('food-prepared'), beforePortions, 'failed history write rolls back stock');
+assert.equal(rows.get('food-history'), beforeHistory, 'failed consumption preserves history');
+failKey = null;
+assert.equal(foodPersistence.recordPreparedPortion('prep-test', eatenAt).consumed, true);
+assert.equal(store.read('food-prepared')[0].portionsRemaining, 1);
+assert.equal(store.read('food-history')[0].entries.length, 1);
+assert.equal(foodPersistence.recordPreparedPortion('prep-test', eatenAt).consumed, true);
+assert.equal(store.read('food-prepared').length, 0);
+assert.equal(store.read('food-history')[0].entries.length, 2);
+assert.notEqual(store.read('food-history')[0].entries[0].id, store.read('food-history')[0].entries[1].id);
+assert.equal(foodPersistence.recordPreparedPortion('prep-test', eatenAt).consumed, false);
+assert.equal(store.read('food-history')[0].entries.length, 2, 'missing portion cannot create a meal');
+const foodScreen = fs.readFileSync('app/food.tsx','utf8');
+assert.equal((foodScreen.match(/router\.push\('\/food-library'\)/g) || []).length,1,'single library entry point');
+const prepScreen = fs.readFileSync('app/food-prep.tsx','utf8');
+assert.match(prepScreen,/recordPreparedPortion\(item.id\)/);
+assert.doesNotMatch(prepScreen,/saveFoodEntry\(/);
+assert.match(prepScreen,/¿Registrar una porción consumida\?/);
+const guided = fs.readFileSync('src/food/FoodGuidedRecipe.tsx','utf8');
+assert.match(guided,/if \(completed.current\) return/);
+assert.match(guided,/¿Salir de la receta\?/);
+console.log('Prepared food consumption atomicity and customer action regressions passed.');
