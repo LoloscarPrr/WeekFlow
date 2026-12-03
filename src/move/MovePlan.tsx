@@ -4,7 +4,7 @@ import { KeyboardAwareTextInput as TextInput } from '@/src/components/KeyboardAw
 import { useState } from 'react';
 import { router } from 'expo-router';
 import { nextConfirmedMoveSlot } from '@/src/move/confirmedPlanSelection';
-import { Pressable, Text, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
 import {
   MOVE_AVOID_AREA_OPTIONS,
   MOVE_EXPERIENCE_OPTIONS,
@@ -60,8 +60,8 @@ const TOGGLE_EQUIPMENT: { field: MoveEquipmentToggleField; icon: string; title: 
 const TRAINING_STYLES: { value: MoveTrainingStyle; label: string; copy: string }[] = [
   { value: 'auto', label: 'Auto', copy: 'Move decide según objetivo, energía, nivel y tiempo.' },
   { value: 'intervalos', label: 'Intervalos', copy: 'Ejercicios temporizados con pausas cortas.' },
-  { value: 'series', label: 'Series', copy: 'Series + repeticiones + descanso estructurado.' },
-  { value: 'amrap', label: 'AMRAP', copy: 'Circuito por rondas de tiempo cuando el contexto lo permite.' },
+  { value: 'series', label: 'Series', copy: 'Series de repeticiones con descanso.' },
+  { value: 'amrap', label: 'AMRAP', copy: 'Circuito por rondas de tiempo, según tu nivel y energía.' },
 ];
 
 function equipmentSummary(move: MoveController) {
@@ -138,28 +138,28 @@ export function MovePlan({ move }: { move: MoveController }) {
     <>
       {plannedMove ? (
         <View style={styles.recommendCard}>
-          <Text style={styles.smallLabel}>SESIÓN CONFIRMADA · PILAR MOVE</Text>
+          <Text style={styles.smallLabel}>ENTRENAMIENTO PROGRAMADO</Text>
           <Text style={styles.recommendTitle}>{plannedMove.date} · {plannedMove.start}–{plannedMove.end}</Text>
           <Text style={styles.preferenceCopy}>{plannedMove.muscles} · {plannedMove.durationMin} min · intensidad orientativa {plannedMove.intensity}</Text>
           {preparedWeekly?.id === plannedMove.id ? (
             <Text style={styles.preferenceCopy}>✓ Lista para empezar · {describeTargetMuscles(effectivePreferences.targetMuscles)}</Text>
           ) : null}
-          <Pressable
+          {preparedWeekly?.id !== plannedMove.id ? <Pressable
             accessibilityRole="button"
             accessibilityLabel="Preparar entrenamiento semanal con sus músculos y duración"
             disabled={Boolean(move.activeSession)}
             style={styles.recommendUseButton}
-            onPress={() => prepareWeeklySession(plannedMove)}
+            onPress={() => { if (!prepareWeeklySession(plannedMove)) Alert.alert('Entrenamiento no disponible', 'El plan cambió. Revisa los entrenamientos de tu semana.'); }}
           >
             <Text style={styles.recommendUseText}>Preparar sesión · {plannedMove.durationMin} min</Text>
-          </Pressable>
+          </Pressable> : <Text style={styles.preferenceCopy}>Entrenamiento preparado. Puedes iniciarlo desde el botón de abajo.</Text>}
         </View>
       ) : null}
       {doneToday && !extraOpen && lastRecord ? (
         <View style={styles.doneTodayCard}>
           <Text style={styles.doneTodayIcon}>✓</Text>
           <View style={{ flex: 1 }}>
-            <Text style={styles.doneTodayTitle}>Move ya está hecho por hoy</Text>
+            <Text style={styles.doneTodayTitle}>{lastRecord.endedEarly ? 'Sesión interrumpida hoy' : 'Entrenamiento completado hoy'}</Text>
             <Text style={styles.doneTodayCopy}>{moveRecordDuration(lastRecord)}{lastRecord.feedback ? ` · ${lastRecord.feedback}` : ''}</Text>
           </View>
           <Pressable style={styles.extraButton} onPress={() => setExtraOpen(true)}><Text style={styles.extraButtonText}>Otra sesión</Text></Pressable>
@@ -187,7 +187,7 @@ export function MovePlan({ move }: { move: MoveController }) {
             <Text style={styles.compactLabel}>Tiempo disponible</Text>
             <View style={styles.durationRow}>
               {MOVE_DURATIONS.map((item) => (
-                <Pressable key={item} accessibilityRole="button" accessibilityLabel={`Entrenar ${item} minutos`} style={[styles.duration, duration === item && styles.durationActive]} onPress={() => setDuration(item)}>
+                <Pressable key={item} accessibilityRole="radio" accessibilityState={{ checked: duration === item }} accessibilityLabel={`Entrenar ${item} minutos`} style={[styles.duration, duration === item && styles.durationActive]} onPress={() => setDuration(item)}>
                   <Text style={[styles.durationText, duration === item && styles.durationTextActive]}>{item} min</Text>
                 </Pressable>
               ))}
@@ -195,7 +195,7 @@ export function MovePlan({ move }: { move: MoveController }) {
             {!hasCompatibleTarget ? (
               <Text style={styles.settingWarning}>No hay ejercicios compatibles con este enfoque y tus restricciones. Revísalos en los ajustes de abajo.</Text>
             ) : null}
-            <Pressable disabled={!hasCompatibleTarget} style={[styles.primaryButton, !hasCompatibleTarget && styles.disabled]} onPress={startSession}>
+            <Pressable accessibilityRole="button" accessibilityState={{ disabled: !hasCompatibleTarget }} disabled={!hasCompatibleTarget} style={[styles.primaryButton, !hasCompatibleTarget && styles.disabled]} onPress={startSession}>
               <Text style={styles.primaryButtonText}>Empezar sesión guiada</Text>
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: detailsOpen }} style={styles.disclosureButton} onPress={() => setDetailsOpen((open) => !open)}>
@@ -333,7 +333,7 @@ export function MovePlan({ move }: { move: MoveController }) {
                   </Pressable>
                 </View>
                 {!preferences.floorAllowed && (preferences.focus === 'fuerza' || preferences.targetMuscles.includes('pecho')) ? (
-                  <Text style={styles.preferenceCopy}>¿Quieres flexiones (push-ups) y planchas? Activa «Puedo usar suelo». Move no asume que tienes espacio para ejercicios en el suelo.</Text>
+                  <Text style={styles.preferenceCopy}>Si tienes un espacio adecuado y puedes entrenar en el suelo, activa «Puedo usar suelo» para incluir ejercicios como flexiones y planchas.</Text>
                 ) : null}
 
                 <Text style={styles.profileSubLabel}>ZONAS A EVITAR</Text>
@@ -412,14 +412,14 @@ export function MovePlan({ move }: { move: MoveController }) {
                 );
               })}
             </View>
-            <Text style={styles.preferenceCopy}>Frecuencia semanal: Semana → Organizar semana.</Text>
+            <Text style={styles.preferenceCopy}>Frecuencia semanal: Semana → Planificar actividades.</Text>
 
               </>
             ) : null}
           </View>
 
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: previewOpen }} style={styles.previewToggle} onPress={() => setPreviewOpen((open) => !open)}>
-            <Text style={styles.previewToggleText}>Ver ejercicios · {preview.length} movimientos</Text>
+            <Text style={styles.previewToggleText}>Vista previa · {preview.length} ejercicios de muestra</Text>
             <Text style={styles.disclosureArrow}>{previewOpen ? '−' : '+'}</Text>
           </Pressable>
           {previewOpen ? (
