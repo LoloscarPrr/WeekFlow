@@ -526,8 +526,9 @@ export function useMoveController() {
   }
 
   function applyFeedback(value: string) {
-    if (!lastRecord || !MOVE_FEEDBACK.includes(value) || lastRecord.feedback === value) return;
+    if (!lastRecord || !MOVE_FEEDBACK.includes(value)) return;
     setFeedback(value);
+    if (lastRecord.feedback === value) return;
     const updated = { ...lastRecord, feedback: value, feedbackSkipped: false };
     saveMoveSession(updated);
     setLastRecord(updated);
