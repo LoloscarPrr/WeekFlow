@@ -9,21 +9,22 @@ type MoveFeedbackProps = {
 };
 
 export function MoveFeedback({ move }: MoveFeedbackProps) {
-  const { feedback, feedbackNote, setFeedbackNote, noteSaved, setNoteSaved, lastRecord, celebratingSessionId, clearCompletionAnimation, applyFeedback, skipFeedback, saveNote, resetFinished } = move;
+  const { feedback, feedbackNote, setFeedbackNote, savedFeedbackNote, noteSaved, setNoteSaved, lastRecord, celebratingSessionId, clearCompletionAnimation, applyFeedback, skipFeedback, saveNote, resetFinished } = move;
   if (!lastRecord) return null;
 
+  const noteChanged = feedbackNote.trim() !== savedFeedbackNote;
   return (
     <View style={styles.finishCard}>
-      <CompletionAnimation
+      {!lastRecord.endedEarly ? <CompletionAnimation
         play={!lastRecord.endedEarly && celebratingSessionId === lastRecord.id}
         onComplete={clearCompletionAnimation}
-      />
-      <Text style={styles.finishTitle}>{lastRecord.endedEarly ? 'Listo por hoy' : 'Sesión completada'}</Text>
-      <Text style={styles.finishSummary}>Hecho · {moveRecordDuration(lastRecord)}{typeof lastRecord.actualSeconds === 'number' ? ` · plan ${lastRecord.plannedMinutes} min` : ''}</Text>
+      /> : null}
+      <Text style={styles.finishTitle}>{lastRecord.endedEarly ? 'Sesión interrumpida' : 'Sesión completada'}</Text>
+      <Text style={styles.finishSummary}>{lastRecord.endedEarly ? 'Registrado' : 'Completado'} · {moveRecordDuration(lastRecord)}{typeof lastRecord.actualSeconds === 'number' ? ` · plan ${lastRecord.plannedMinutes} min` : ''}</Text>
       <Text style={styles.finishCopy}>¿Cómo se sintió esta sesión?</Text>
       <View style={styles.feedbackWrap}>
         {MOVE_FEEDBACK.map((item) => (
-          <Pressable key={item} style={[styles.feedbackButton, feedback === item && styles.feedbackActive]} onPress={() => applyFeedback(item)}>
+          <Pressable key={item} accessibilityRole="radio" accessibilityState={{ checked: feedback === item }} style={[styles.feedbackButton, feedback === item && styles.feedbackActive]} onPress={() => applyFeedback(item)}>
             <Text style={[styles.feedbackText, feedback === item && styles.feedbackTextActive]}>{item}</Text>
           </Pressable>
         ))}
@@ -39,7 +40,7 @@ export function MoveFeedback({ move }: MoveFeedbackProps) {
         maxLength={240}
         style={styles.noteInput}
       />
-      <Pressable style={styles.noteButton} onPress={saveNote}><Text style={styles.noteButtonText}>{noteSaved ? 'Nota guardada ✓' : 'Guardar nota'}</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityState={{ disabled: !noteChanged }} disabled={!noteChanged} style={[styles.noteButton, !noteChanged && styles.disabled]} onPress={saveNote}><Text style={styles.noteButtonText}>{noteSaved ? (savedFeedbackNote ? 'Nota guardada ✓' : 'Nota eliminada') : feedbackNote.trim() ? 'Guardar nota' : savedFeedbackNote ? 'Eliminar nota' : 'Guardar nota'}</Text></Pressable>
       <Pressable style={styles.secondaryWide} onPress={feedback ? resetFinished : skipFeedback}>
         <Text style={styles.secondaryButtonText}>{feedback ? 'Volver a Move' : 'Ahora no'}</Text>
       </Pressable>
