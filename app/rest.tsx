@@ -45,7 +45,7 @@ export default function RestScreen() {
             <Text style={styles.section}>{content.sectionTitle}</Text>
             <View style={styles.planCard}>
               <View style={styles.planMain}>
-                <Text style={styles.planLabel}>CIERRE ORIENTATIVO</Text>
+                <Text style={styles.planLabel}>PREPARARSE PARA DORMIR</Text>
                 <Text style={styles.planTime}>{content.plan.windDownAt}</Text>
               </View>
 
@@ -60,17 +60,19 @@ export default function RestScreen() {
               ) : null}
 
               <View style={styles.planStats}>
-                <MiniStat label="Descanso" value={content.plan.sleepAt} />
+                <MiniStat label="Dormir" value={content.plan.sleepAt} />
                 <MiniStat label="Despertar" value={content.plan.wakeAt} />
-                <MiniStat label="Entrada" value={content.plan.nextStart} />
+                <MiniStat label="Próximo turno" value={content.plan.nextStart} />
               </View>
+              {content.plan.timingNote ? <Text style={styles.note}>{content.plan.timingNote}</Text> : null}
+              <Text style={styles.note}>Horarios sugeridos, no horas de sueño registradas.</Text>
             </View>
           </>
         ) : (
           <>
             <Text style={styles.section}>{content.sectionTitle}</Text>
             <View style={styles.emptyCard}>
-              <Text style={styles.emptyTitle}>No hay otro turno registrado todavía.</Text>
+              <Text style={styles.emptyTitle}>No hay otro turno registrado en los próximos siete días.</Text>
             </View>
           </>
         )}
@@ -115,7 +117,7 @@ const styles = StyleSheet.create({
   timelineCard: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: 22, paddingHorizontal: 16 },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, minHeight: 48, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.line },
   rowLast: { borderBottomWidth: 0 },
-  rowTime: { width: 48, color: '#75ACF4', fontWeight: '900', fontSize: 13 },
+  rowTime: { width: 82, color: '#75ACF4', fontWeight: '900', fontSize: 13 },
   rowIcon: { width: 24, fontSize: 18 },
   rowTitle: { color: colors.text, fontWeight: '900', fontSize: 14 },
   rowCopy: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 3 },
@@ -131,8 +133,8 @@ const styles = StyleSheet.create({
   napIcon: { fontSize: 25 },
   planStats: { flexDirection: 'row', gap: 8, marginTop: 9 },
   miniStat: { flex: 1, backgroundColor: colors.surface2, borderWidth: 1, borderColor: colors.line, borderRadius: 13, paddingVertical: 9, alignItems: 'center' },
-  miniValue: { color: colors.text, fontSize: 16, fontWeight: '900' },
-  miniLabel: { color: colors.muted, fontSize: 10, marginTop: 4 },
+  miniValue: { color: colors.text, textAlign: 'center', fontSize: 13, fontWeight: '900' },
+  miniLabel: { color: colors.muted, textAlign: 'center', fontSize: 10, marginTop: 4 },
   note: { color: '#7890AE', fontSize: 11, lineHeight: 17, marginTop: 12 },
   emptyCard: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: 20, padding: 18 },
   emptyTitle: { color: colors.text, fontWeight: '900', fontSize: 16 },
