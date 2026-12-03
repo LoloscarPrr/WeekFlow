@@ -23,6 +23,7 @@ import {
   routineSummary,
 } from '@/src/move/library';
 import { moveStyles as styles } from '@/src/move/styles';
+import { shortLocalDateLabel } from '@/src/domain/services/calendarDate';
 import { MOVE_DURATIONS, moveRecordDuration, type MoveController } from '@/src/move/useMoveController';
 
 function parseNumber(text: string, min: number, max: number) {
@@ -139,11 +140,8 @@ export function MovePlan({ move }: { move: MoveController }) {
       {plannedMove ? (
         <View style={styles.recommendCard}>
           <Text style={styles.smallLabel}>ENTRENAMIENTO PROGRAMADO</Text>
-          <Text style={styles.recommendTitle}>{plannedMove.date} · {plannedMove.start}–{plannedMove.end}</Text>
+          <Text style={styles.recommendTitle}>{shortLocalDateLabel(plannedMove.date)} · {plannedMove.start}–{plannedMove.end}</Text>
           <Text style={styles.preferenceCopy}>{plannedMove.muscles} · {plannedMove.durationMin} min · intensidad orientativa {plannedMove.intensity}</Text>
-          {preparedWeekly?.id === plannedMove.id ? (
-            <Text style={styles.preferenceCopy}>✓ Lista para empezar · {describeTargetMuscles(effectivePreferences.targetMuscles)}</Text>
-          ) : null}
           {preparedWeekly?.id !== plannedMove.id ? <Pressable
             accessibilityRole="button"
             accessibilityLabel="Preparar entrenamiento semanal con sus músculos y duración"
