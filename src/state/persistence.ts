@@ -37,6 +37,7 @@ import {
 } from '@/src/food/pantry';
 import {
   sanitizeFoodPrepared,
+  consumePreparedMeal,
   type FoodPreparedMeal,
 } from '@/src/food/prep';
 import {
@@ -265,6 +266,31 @@ export function saveFoodPrepared(items: FoodPreparedMeal[]) {
   const sanitized = sanitizeFoodPrepared(items);
   sqliteStateStore.write(FOOD_PREPARED_KEY, sanitized);
   return sanitized;
+}
+
+/** Record consumption and decrement its stock together, using the current stored preparation. */
+export function recordPreparedPortion(id: string, now = new Date()): { consumed: boolean; prepared: FoodPreparedMeal[] } {
+  const current = loadFoodPrepared();
+  const result = consumePreparedMeal(current, id);
+  if (!result.consumed) return { consumed: false, prepared: current };
+  const key = localDateKey(now);
+  const history = loadFoodHistory();
+  const day = history.find(item => item.date === key) ?? { date: key, entries: [] };
+  const entry: FoodEntry = {
+    id: `${now.getTime()}-prepared-${id}-${result.consumed.portionsRemaining}`,
+    at: now.toISOString(),
+    title: result.consumed.title,
+    kind: 'meal',
+    source: 'prepared',
+  };
+  const updated = { ...day, entries: [...day.entries, entry].sort((a,b) => a.at.localeCompare(b.at)) };
+  const nextHistory = [updated, ...history.filter(item => item.date !== key)]
+    .sort((a,b) => b.date.localeCompare(a.date)).slice(0,14);
+  sqliteStateStore.writeBatch([
+    { key: FOOD_PREPARED_KEY, value: result.items },
+    { key: FOOD_HISTORY_KEY, value: nextHistory },
+  ]);
+  return { consumed: true, prepared: result.items };
 }
 
 export function loadFoodHistory(): FoodDayRecord[] {
