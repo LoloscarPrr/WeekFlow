@@ -7,7 +7,7 @@ import { getRestView } from '@/src/application/useCases/getRestView';
 import { buildGardenPillars, type GardenStatus } from '@/src/garden/summary';
 import { loadConfirmedWeeklyPlan } from '@/src/brain/weeklyPlanPersistence';
 import { loadHabitsState } from '@/src/habits/persistence';
-import { loadDayState, loadFoodHistory, loadMoveHistory, loadWeekState } from '@/src/state/persistence';
+import { loadDayState, loadFoodHistory, loadMoveHistory, loadWeekState, loadWeekStateForOffset, loadPreviousWeekState } from '@/src/state/persistence';
 import { colors } from '@/src/theme/colors';
 
 function statusStyle(status: GardenStatus) {
@@ -33,7 +33,7 @@ function loadGardenSnapshot(now = new Date()) {
       foodHistory: loadFoodHistory(),
       habitsState: loadHabitsState(),
       confirmedWeek: loadConfirmedWeeklyPlan(),
-      restView: getRestView(dayState, weekState, now),
+      restView: getRestView(dayState, weekState, now, loadWeekStateForOffset(1), loadPreviousWeekState()),
       now,
     }),
     activeHabits: loadHabitsState().habits.filter((habit) => habit.active).length,

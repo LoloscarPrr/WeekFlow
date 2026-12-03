@@ -1,5 +1,6 @@
 import type { DayState } from '../../domain/entities/DailyState';
 import type { WeekSchedule } from '../../domain/entities/Shift';
+import { emptyWeek } from '../../domain/services/weekWindow';
 import {
   addDateMinutes,
   contextualNapSuggestion,
@@ -8,7 +9,9 @@ import {
 import {
   isNightShift,
   nextWorkingShift,
-  shiftContextForDate,
+  datedShiftContext,
+  localDateKey,
+  type ShiftContext,
 } from '../../domain/services/shiftSchedule';
 
 export type RestTimelineRow = {
@@ -23,6 +26,7 @@ export type RestPlanContent = {
   sleepAt: string;
   wakeAt: string;
   nextStart: string;
+  timingNote?: string;
   nap: {
     startAt: string;
     endAt: string;
@@ -48,41 +52,44 @@ function formatHm(date: Date) {
 }
 
 function formatDayTime(date: Date) {
-  const day = date.toLocaleDateString('es-CL', { weekday: 'short' }).replace('.', '');
-  return `${day} · ${formatHm(date)}`;
+  return `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')} · ${formatHm(date)}`;
+}
+
+function formatRelativeTime(date: Date, now: Date) {
+  return localDateKey(date) === localDateKey(now) ? formatHm(date) : formatDayTime(date);
 }
 
 export function getRestView(
   dayState: DayState, weekState: WeekSchedule, now = new Date(),
   nextWeek?: WeekSchedule, previousWeek?: WeekSchedule | null,
 ): RestView {
-  const context = shiftContextForDate(weekState, now, 0, previousWeek);
-  const activeStart = context.startAt ? new Date(context.startAt) : null;
-  const activeEnd = context.endAt ? new Date(context.endAt) : null;
-  const shiftActive = Boolean(
-    activeStart
-    && activeEnd
-    && now >= activeStart
-    && now < activeEnd
-    && context.shift.type !== 'off',
-  );
-  const activeNight = shiftActive && isNightShift(context.shift);
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const yesterdayRoster = now.getDay() === 1 ? previousWeek : weekState;
+  const candidates = [
+    ...(yesterdayRoster ? [datedShiftContext(yesterdayRoster, yesterday)] : []),
+    datedShiftContext(weekState, now),
+  ].filter(candidate => candidate.startAt && candidate.endAt && candidate.shift.type !== 'off');
 
-  const lookback = new Date(now.getTime() - 6 * 60 * 60_000);
-  const recentWeek = previousWeek && lookback.getDay() === 0 && now.getDay() === 1
-    ? previousWeek : weekState;
-  const recentCandidate = shiftContextForDate(recentWeek, lookback);
-  const candidateEndAt = recentCandidate.endAt ? new Date(recentCandidate.endAt) : null;
-  const minutesSinceCandidateEnd = candidateEndAt
-    ? (now.getTime() - candidateEndAt.getTime()) / 60_000
-    : null;
-  const recentNight = candidateEndAt
-    && isNightShift(recentCandidate.shift)
-    && minutesSinceCandidateEnd !== null
-    && minutesSinceCandidateEnd >= 0
-    && minutesSinceCandidateEnd <= 360
-    ? { ...recentCandidate, endAtDate: candidateEndAt }
-    : null;
+  function recordedExit(candidate: ShiftContext): Date | null {
+    if (!dayState.actualExit || !dayState.actualExitAt || dayState.actualExitShiftKey !== candidate.key || !candidate.startAt) return null;
+    const exit = new Date(dayState.actualExitAt);
+    return Number.isFinite(exit.getTime()) && exit >= new Date(candidate.startAt) && exit <= now
+      && formatHm(exit) === dayState.actualExit ? exit : null;
+  }
+  const active = candidates.find(candidate => candidate.startAt && candidate.endAt
+    && now >= new Date(candidate.startAt) && now < new Date(candidate.endAt) && !recordedExit(candidate));
+  const activeEnd = active?.endAt ? new Date(active.endAt) : null;
+  const shiftActive = Boolean(active);
+  const activeNight = Boolean(active && isNightShift(active.shift));
+
+  const recentNight = candidates.filter(candidate => isNightShift(candidate.shift)).map(candidate => {
+    const real = recordedExit(candidate);
+    return { exitAt: real ?? new Date(candidate.endAt!), recorded: Boolean(real) };
+  }).filter(candidate => {
+    const minutes = (now.getTime() - candidate.exitAt.getTime()) / 60_000;
+    return minutes >= 0 && minutes <= 360;
+  }).sort((a,b) => b.exitAt.getTime() - a.exitAt.getTime())[0] ?? null;
 
   const activeRecovery = activeNight && activeEnd
     ? (() => {
@@ -93,52 +100,49 @@ export function getRestView(
     })()
     : null;
 
-  const recoveryPlan = recentNight
+  const recoveryPlan = recentNight && !shiftActive
     ? (() => {
-      const realExitAt = dayState.actualExitAt ? new Date(dayState.actualExitAt) : null;
-      const exitAt = realExitAt && Math.abs(now.getTime() - realExitAt.getTime()) <= 8 * 60 * 60_000
-        ? realExitAt
-        : recentNight.endAtDate;
+      const { exitAt, recorded } = recentNight;
       const homeAt = addDateMinutes(exitAt, dayState.settings.commuteBackMin);
       const decompressAt = addDateMinutes(homeAt, dayState.settings.recoveryMin);
       const sleepAt = addDateMinutes(decompressAt, 30);
-      return { exitAt, homeAt, decompressAt, sleepAt };
+      return { exitAt, homeAt, decompressAt, sleepAt, recorded };
     })()
     : null;
 
-  const nextShift = nextWorkingShift(weekState, now, nextWeek);
+  const nextShift = nextWorkingShift(weekState, now, nextWeek ?? emptyWeek());
   const nextRest = nextShift
     ? restWindowForShift(dayState, nextShift.shift, new Date(nextShift.startAt))
     : null;
-  const napSuggestion = nextRest && !shiftActive
+  const napSuggestion = nextRest && !shiftActive && !recoveryPlan
     ? contextualNapSuggestion(dayState, nextRest, now)
     : null;
 
   let heroTitle = 'Tu descanso se adapta a tu semana.';
-  let contextTitle = 'Día abierto';
-  let contextCopy = 'No hay una jornada activa que obligue a una hora fija. Rest deja espacio y mira la próxima entrada antes de proponerte un cierre.';
-  let contextMeta = 'Sin presión por completar una rutina.';
+  let contextTitle = 'Sin turno activo según tu horario';
+  let contextCopy = 'No hay un turno activo en el horario consultado. Si registras otro turno, podremos estimar cuándo prepararte para descansar.';
+  let contextMeta = 'Horarios de descanso orientativos.';
 
   if (activeNight && activeRecovery && activeEnd) {
     heroTitle = 'Después de la noche, recuperar va primero.';
-    contextTitle = 'Turno nocturno en curso';
-    contextCopy = 'No voy a poner productividad detrás de la salida. El orden es regreso, bajar revoluciones y descanso.';
-    contextMeta = `Salida ${formatHm(activeEnd)} · regreso aprox. ${formatHm(activeRecovery.homeAt)} · descanso ${formatHm(activeRecovery.restAt)}`;
+    contextTitle = 'Horario nocturno en curso';
+    contextCopy = 'Según tu horario, la jornada nocturna continúa. Después de la salida, considera el regreso y la recuperación.';
+    contextMeta = `Salida prevista ${formatRelativeTime(activeEnd, now)} · casa aprox. ${formatRelativeTime(activeRecovery.homeAt, now)} · descanso orientativo ${formatRelativeTime(activeRecovery.restAt, now)}`;
   } else if (shiftActive && activeEnd) {
     contextTitle = 'Jornada en curso';
-    contextCopy = 'Rest ya reserva el regreso y la descompresión antes de pensar en extras para después del trabajo.';
+    contextCopy = 'Según tu horario, estás dentro de una jornada. Los horarios de descanso son estimaciones.';
     contextMeta = `Salida programada · ${formatDayTime(activeEnd)}`;
   } else if (recoveryPlan) {
-    heroTitle = 'Ahora toca bajar revoluciones.';
+    heroTitle = 'Recuperación después de la noche';
     contextTitle = 'Recuperación post-turno nocturno';
-    contextCopy = 'La noche terminó hace poco. WeekFlow protege la llegada y el descanso antes de volver a llenar el día.';
-    contextMeta = `Casa aprox. ${formatHm(recoveryPlan.homeAt)} · descanso desde ${formatHm(recoveryPlan.sleepAt)}`;
+    contextCopy = 'La recuperación se calcula desde tu salida registrada o, si no la registraste, desde el fin previsto del turno.';
+    contextMeta = `Casa aprox. ${formatRelativeTime(recoveryPlan.homeAt, now)} · descanso orientativo ${formatRelativeTime(recoveryPlan.sleepAt, now)}`;
   } else if (nextRest) {
     const night = isNightShift(nextRest.shift);
-    contextTitle = night ? 'Preparar un turno nocturno' : 'Proteger la próxima mañana';
+    contextTitle = night ? 'Preparar un turno nocturno' : 'Preparar la próxima jornada';
     contextCopy = night
-      ? 'La hora de descanso se calcula desde tu entrada nocturna; no usamos una hora universal para acostarte.'
-      : 'Calculamos hacia atrás desde la próxima entrada para que el turno no se coma tu descanso.';
+      ? 'El descanso orientativo se calcula a partir de tu próxima entrada nocturna.'
+      : 'El descanso orientativo se calcula a partir de tu próxima entrada.';
     contextMeta = `Próxima entrada · ${formatDayTime(nextRest.nextStart)}`;
   }
 
@@ -152,10 +156,10 @@ export function getRestView(
         kind: 'timeline',
         sectionTitle: 'DESPUÉS DEL TURNO',
         rows: [
-          { time: formatHm(activeEnd), icon: '✓', title: 'Salir', copy: 'La salida real puede corregir esta hora con “Ya salí”.' },
-          { time: formatHm(activeRecovery.homeAt), icon: '🚇', title: 'Llegar a casa', copy: `${dayState.settings.commuteBackMin} min de regreso estimado.` },
-          { time: formatHm(activeRecovery.recoveryAt), icon: '🌿', title: 'Bajar revoluciones', copy: `${dayState.settings.recoveryMin} min protegidos antes de sumar otra cosa.` },
-          { time: formatHm(activeRecovery.restAt), icon: '😴', title: 'Dormir / recuperar', copy: 'Después de una noche, Rest gana prioridad sobre lo flexible.' },
+          { time: formatRelativeTime(activeEnd, now), icon: '🕒', title: 'Salida prevista', copy: 'Puedes registrar tu salida real en Ahora, con “Ya salí”.' },
+          { time: formatRelativeTime(activeRecovery.homeAt, now), icon: '🚇', title: 'Llegar a casa', copy: `${dayState.settings.commuteBackMin} min de regreso estimado.` },
+          { time: formatRelativeTime(activeRecovery.recoveryAt, now), icon: '🌿', title: 'Fin de recuperación inicial', copy: `${dayState.settings.recoveryMin} min estimados de recuperación después de llegar.` },
+          { time: formatRelativeTime(activeRecovery.restAt, now), icon: '😴', title: 'Descanso orientativo', copy: 'No es un registro de sueño ni una hora obligatoria.' },
         ],
       },
     };
@@ -171,10 +175,10 @@ export function getRestView(
         kind: 'timeline',
         sectionTitle: 'RECUPERACIÓN',
         rows: [
-          { time: formatHm(recoveryPlan.exitAt), icon: '✓', title: 'Salida tomada como real', copy: 'Usamos tu salida registrada cuando está disponible.' },
-          { time: formatHm(recoveryPlan.homeAt), icon: '🚇', title: 'Regreso', copy: `${dayState.settings.commuteBackMin} min estimados.` },
-          { time: formatHm(recoveryPlan.decompressAt), icon: '🌿', title: 'Descompresión', copy: 'Sin tareas obligatorias en este bloque.' },
-          { time: formatHm(recoveryPlan.sleepAt), icon: '😴', title: 'Ventana de descanso', copy: 'Orientativa: puedes ajustarla a cómo llegues realmente.' },
+          { time: formatRelativeTime(recoveryPlan.exitAt, now), icon: recoveryPlan.recorded ? '✓' : '🕒', title: recoveryPlan.recorded ? 'Salida registrada' : 'Salida prevista', copy: recoveryPlan.recorded ? 'Hora que registraste para este turno.' : 'No hay una salida real registrada para este turno.' },
+          { time: formatRelativeTime(recoveryPlan.homeAt, now), icon: '🚇', title: 'Regreso', copy: `${dayState.settings.commuteBackMin} min estimados.` },
+          { time: formatRelativeTime(recoveryPlan.decompressAt, now), icon: '🌿', title: 'Fin de recuperación inicial', copy: 'Horario orientativo; no verifica tus actividades reales.' },
+          { time: formatRelativeTime(recoveryPlan.sleepAt, now), icon: '😴', title: 'Ventana de descanso', copy: 'Orientativa: puedes ajustarla a cómo llegues realmente.' },
         ],
       },
     };
@@ -191,12 +195,16 @@ export function getRestView(
         sectionTitle: 'PRÓXIMO DESCANSO',
         plan: {
           windDownAt: formatDayTime(nextRest.windDownAt),
-          sleepAt: formatHm(nextRest.sleepAt),
-          wakeAt: formatHm(nextRest.wakeAt),
-          nextStart: formatHm(nextRest.nextStart),
+          sleepAt: formatRelativeTime(nextRest.sleepAt, now),
+          wakeAt: formatRelativeTime(nextRest.wakeAt, now),
+          nextStart: formatRelativeTime(nextRest.nextStart, now),
+          timingNote: nextRest.wakeAt <= now ? 'La hora orientativa de despertar ya pasó. Revisa tu tiempo disponible antes de la entrada.'
+            : activeEnd && nextRest.sleepAt < activeEnd ? 'La ventana ideal comienza antes del fin previsto de tu jornada. No representa tiempo libre real.'
+            : nextRest.sleepAt <= now ? 'La ventana orientativa de sueño ya comenzó; no es un registro de sueño realizado.'
+            : nextRest.windDownAt <= now ? 'La hora orientativa de preparación para dormir ya pasó.' : undefined,
           nap: napSuggestion ? {
-            startAt: formatHm(napSuggestion.startAt),
-            endAt: formatHm(napSuggestion.endAt),
+            startAt: formatRelativeTime(napSuggestion.startAt, now),
+            endAt: formatRelativeTime(napSuggestion.endAt, now),
             durationMin: napSuggestion.durationMin,
           } : null,
         },
