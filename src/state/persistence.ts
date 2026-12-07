@@ -341,13 +341,14 @@ export function removeFoodEntry(entryId: string, date = new Date()): FoodDayReco
   const key = localDateKey(date);
   const history = loadFoodHistory();
   const current = history.find((item) => item.date === key) ?? { date: key, entries: [] };
+  if (!current.entries.some(item => item.id === entryId)) return current;
   const updated: FoodDayRecord = {
     ...current,
     entries: current.entries.filter((item) => item.id !== entryId),
   };
   sqliteStateStore.write(
     FOOD_HISTORY_KEY,
-    [updated, ...history.filter((item) => item.date !== key)].slice(0, 14),
+    [updated, ...history.filter((item) => item.date !== key)].sort((a,b) => b.date.localeCompare(a.date)).slice(0, 14),
   );
   return updated;
 }
