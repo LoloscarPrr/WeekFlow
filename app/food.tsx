@@ -1,6 +1,6 @@
 import { KeyboardAwareTextInput as TextInput } from '@/src/components/KeyboardAwareScrollView';
 import { useCallback, useMemo, useState } from 'react';
-import { router, useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Brand } from '@/src/components/Brand';
@@ -27,6 +27,8 @@ import {
 } from '@/src/food/recommendations';
 import { RECIPES, type FoodRecipe } from '@/src/food/recipes';
 import { contextCopy, contextTitle, type FoodContext } from '@/src/food/suggestions';
+import { useFocusedCalendarRefresh } from '@/src/presentation/layout/useFocusedCalendarRefresh';
+import { parseLocalDateKey } from '@/src/domain/services/calendarDate';
 import { hasKnownWorkRoster, shiftContextForDate } from '@/src/domain/services/shiftSchedule';
 import {
   loadDayState,
@@ -37,6 +39,7 @@ import {
   loadFoodPrepared,
   loadFoodShopping,
   loadWeekState,
+  loadPreviousWeekState,
   removeFoodEntry,
   saveFoodEntry,
   saveFoodPantry,
@@ -70,6 +73,7 @@ export default function FoodScreen() {
   const [clockNow, setClockNow] = useState(initialNow);
   const [dayState, setDayState] = useState<PersistedDayState>(() => loadDayState());
   const [weekState, setWeekState] = useState<PersistedWeekState>(() => loadWeekState());
+  const [previousWeek, setPreviousWeek] = useState(() => loadPreviousWeekState());
   const [foodDay, setFoodDay] = useState<FoodDayRecord>(() => loadFoodDay(initialNow));
   const [foodHistory, setFoodHistory] = useState<FoodDayRecord[]>(() => loadFoodHistory());
   const [pantry, setPantry] = useState<FoodPantryItem[]>(() => loadFoodPantry());
@@ -82,9 +86,9 @@ export default function FoodScreen() {
   const [manualOpen, setManualOpen] = useState(false);
   const [manualText, setManualText] = useState('');
   const [guidedRecipe, setGuidedRecipe] = useState<FoodRecipe | null>(null);
-  const [editingEntry, setEditingEntry] = useState<FoodEntry | null>(null);
+  const [editingEntry, setEditingEntry] = useState<{ entry: FoodEntry; date: string } | null>(null);
 
-  const shiftWindow = useMemo(() => shiftContextForDate(weekState, clockNow), [clockNow, weekState]);
+  const shiftWindow = useMemo(() => shiftContextForDate(weekState, clockNow, 240, previousWeek), [clockNow, weekState, previousWeek]);
   const todayShift = shiftWindow.shift;
   const rosterPending = todayShift.type === 'off' && !hasKnownWorkRoster(weekState);
   const context = useMemo<FoodContext>(() => {
@@ -119,6 +123,7 @@ export default function FoodScreen() {
     setClockNow(now);
     setDayState(loadDayState());
     setWeekState(loadWeekState());
+    setPreviousWeek(loadPreviousWeekState());
     setFoodDay(loadFoodDay(now));
     setFoodHistory(loadFoodHistory());
     setPantry(loadFoodPantry());
@@ -127,11 +132,7 @@ export default function FoodScreen() {
     setPrepared(loadFoodPrepared());
   }, []);
 
-  useFocusEffect(
-    useCallback(() => {
-      refreshFood();
-    }, [refreshFood]),
-  );
+  useFocusedCalendarRefresh(refreshFood, setClockNow);
 
   function logRecipe(recipe: FoodRecipe) {
     const entry: FoodEntry = {
@@ -161,15 +162,17 @@ export default function FoodScreen() {
     setManualOpen(false);
   }
 
-  function removeEntry(id: string) {
-    setFoodDay(removeFoodEntry(id));
-    setFoodHistory(loadFoodHistory());
+  function removeEntry(id: string, dateKey: string) {
+    const date = parseLocalDateKey(dateKey);
+    if (!date) return;
+    removeFoodEntry(id, date);
+    refreshFood();
   }
 
   function correctEntryTime(time: string) {
     if (!editingEntry) return;
-    setFoodDay(updateFoodEntryTime(editingEntry.id, time, foodDay.date));
-    setFoodHistory(loadFoodHistory());
+    updateFoodEntryTime(editingEntry.entry.id, time, editingEntry.date);
+    refreshFood();
     setEditingEntry(null);
   }
 
@@ -198,7 +201,7 @@ export default function FoodScreen() {
 
   function addMissingToShopping(match: FoodRecipeMatch) {
     if (!match.missing.length) return;
-    const next = addShoppingItems(shopping, match.missing);
+    const next = addShoppingItems(loadFoodShopping(), match.missing);
     setShopping(saveFoodShopping(next));
   }
 
@@ -407,10 +410,10 @@ export default function FoodScreen() {
                     <Text style={styles.logSource}>{sourceLabel(entry)}</Text>
                   </View>
                   <View style={styles.logActions}>
-                    <Pressable onPress={() => setEditingEntry(entry)} style={styles.editTimeButton}>
+                    <Pressable onPress={() => setEditingEntry({ entry, date: foodDay.date })} style={styles.editTimeButton}>
                       <Text style={styles.editTimeText}>Corregir hora</Text>
                     </Pressable>
-                    <Pressable accessibilityRole="button" accessibilityLabel={`Quitar registro de ${entry.title}`} onPress={() => Alert.alert('¿Quitar este registro?', entry.title, [{ text: 'Cancelar', style: 'cancel' }, { text: 'Quitar', style: 'destructive', onPress: () => removeEntry(entry.id) }])} style={styles.removeButton}>
+                    <Pressable accessibilityRole="button" accessibilityLabel={`Quitar registro de ${entry.title}`} onPress={() => Alert.alert('¿Quitar este registro?', entry.title, [{ text: 'Cancelar', style: 'cancel' }, { text: 'Quitar', style: 'destructive', onPress: () => removeEntry(entry.id, foodDay.date) }])} style={styles.removeButton}>
                       <Text style={styles.removeText}>Quitar</Text>
                     </Pressable>
                   </View>
@@ -451,8 +454,8 @@ export default function FoodScreen() {
         <TimeEditModal
           visible={Boolean(editingEntry)}
           title="¿A qué hora comiste esto?"
-          description={editingEntry ? `Corregiré solo la hora de “${editingEntry.title}”; el alimento seguirá registrado.` : ''}
-          initialTime={editingEntry ? timeLabel(editingEntry.at) : ''}
+          description={editingEntry ? `Corregiré solo la hora de “${editingEntry.entry.title}”; el alimento seguirá registrado.` : ''}
+          initialTime={editingEntry ? timeLabel(editingEntry.entry.at) : ''}
           onCancel={() => setEditingEntry(null)}
           onSave={correctEntryTime}
         />
