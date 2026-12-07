@@ -81,3 +81,6 @@ const promotedBlank = advanceWeekWindow({...window,next:{weekStart:'2026-11-02',
 eq(hasKnownWorkRoster(promotedBlank.current),false,'saving a blank next roster does not silently confirm free week on Monday');
 const promotedFree = advanceWeekWindow({...window,next:{weekStart:'2026-11-02',week:reviewedFree}},current,new Date(2026,10,2,0));
 eq(hasKnownWorkRoster(promotedFree.current),true,'explicitly reviewed free week stays confirmed after rollover');
+
+const unknownPrevious = shiftContextForDate(current,new Date(2026,10,2,4),0,null);
+eq(unknownPrevious.overnightCarry,false,'explicitly unknown previous roster cannot invent a Sunday shift');
