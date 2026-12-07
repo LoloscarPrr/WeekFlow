@@ -496,3 +496,22 @@ store.write('user-profile',{name:'Existing',scheduleName:''});
 assert.equal(onboardingPersistence.shouldShowOnboarding(),false,'existing user skips welcome');
 assert.equal(store.read('onboarding-state').source,'legacy');
 console.log('Onboarding atomic completion, repeat protection and legacy migration tests passed (mock native database).');
+
+rows.clear();
+const foodRemovalHistory = Array.from({length:14}, (_,i) => {
+  const date = new Date(2026,11,14-i,12);
+  return {date:calendar.localDateKey(date), entries:[{id:'meal-'+i,at:date.toISOString(),title:'Comida',kind:'meal',source:'manual'}]};
+});
+store.write('food-history',foodRemovalHistory);
+const oldDate = new Date(2026,11,2,12);
+foodPersistence.removeFoodEntry('meal-12',oldDate);
+const afterFoodRemoval = store.read('food-history');
+assert.equal(afterFoodRemoval.length,14,'old-day edit does not evict another day');
+assert.equal(afterFoodRemoval[0].date,'2026-12-14','history remains reverse chronological');
+assert.equal(afterFoodRemoval.find(day=>day.date==='2026-12-02').entries.length,0,'only original day changed');
+const rawAfterRemoval = rows.get('food-history');
+foodPersistence.removeFoodEntry('missing',new Date(2026,11,1));
+assert.equal(rows.get('food-history'),rawAfterRemoval,'missing record removal does not rewrite history');
+foodPersistence.removeFoodEntry('missing',new Date(2026,10,1));
+assert.equal(rows.get('food-history'),rawAfterRemoval,'missing day removal cannot create empty history or evict data');
+console.log('Food deletion preserves chronology and original date (mock native database).');
