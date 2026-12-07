@@ -60,6 +60,7 @@ function readAssistantContext(now = new Date()) {
   const foodDay = loadFoodDay(now);
 
   const nowView = getNowView({
+    previousWeekState: loadPreviousWeekState(),
     dayState,
     weekState,
     moveDoneToday: moveSessionDoneToday(now),
@@ -176,7 +177,7 @@ export function useAssistantController() {
       const dayState = loadDayState();
       const weekState = loadWeekState();
       const doneToday = moveSessionDoneToday(now);
-      const nowView = getNowView({ dayState, weekState, moveDoneToday: doneToday, now });
+      const nowView = getNowView({ previousWeekState: loadPreviousWeekState(), dayState, weekState, moveDoneToday: doneToday, now });
       if (nowView.rosterPending) {
         setContext(readAssistantContext(now));
         setPendingProposal(null);
@@ -306,6 +307,7 @@ export function useAssistantController() {
       const dayState = loadDayState();
       const weekState = loadWeekState();
       const view = getNowView({
+        previousWeekState: loadPreviousWeekState(),
         dayState,
         weekState,
         moveDoneToday: moveSessionDoneToday(now),
@@ -485,6 +487,7 @@ export function useAssistantController() {
     const actualExitContext = pendingProposal.kind === 'record-actual-exit'
       ? (() => {
         const view = getNowView({
+          previousWeekState: loadPreviousWeekState(),
           dayState: state.dayState,
           weekState: state.weekState,
           moveDoneToday: moveSessionDoneToday(now),
@@ -528,6 +531,7 @@ export function useAssistantController() {
     const nextContext = readAssistantContext();
     const afterView = pendingProposal.kind === 'record-actual-exit'
       ? getNowView({
+        previousWeekState: loadPreviousWeekState(),
         dayState: result.state.dayState,
         weekState: result.state.weekState,
         moveDoneToday: moveSessionDoneToday(now),
