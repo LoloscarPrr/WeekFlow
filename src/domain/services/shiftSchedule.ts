@@ -139,7 +139,9 @@ export function shiftContextForDate(week: WeekSchedule, date = new Date(), postS
   const previousDate = new Date(date);
   previousDate.setDate(previousDate.getDate() - 1);
   // On Monday the previous Sunday can belong to a different dated roster.
-  const previous = shiftWindowForDate(date.getDay() === 1 && previousWeek ? previousWeek : week, previousDate);
+  const previous = date.getDay() === 1 && previousWeek === null
+    ? { startAt: null, endAt: null, day: 6, shift: { start: '', end: '', type: 'off' as const } }
+    : shiftWindowForDate(date.getDay() === 1 && previousWeek ? previousWeek : week, previousDate);
   const previousCarryEnd = previous.endAt
     ? new Date(previous.endAt.getTime() + Math.max(0, postShiftCarryMin) * 60_000)
     : null;
