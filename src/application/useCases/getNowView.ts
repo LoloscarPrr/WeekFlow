@@ -11,7 +11,7 @@ import type { Shift, WeekSchedule } from '@/src/domain/entities/Shift';
 import { longLocalDateLabel, shortLocalDateLabel } from '@/src/domain/services/calendarDate';
 import { importantMomentsForDate } from '@/src/domain/services/importantMoments';
 import { IMPORTANT_MOMENT_ICON, timelineAfterFeaturedMoment, uniqueDatedNowMoments } from '@/src/domain/services/nowTimeline';
-import { hasKnownWorkRoster, localDateKey, shiftContextForDate, type ShiftContext } from '@/src/domain/services/shiftSchedule';
+import { hasKnownWorkRoster, recordedExitForShift, localDateKey, shiftContextForDate, type ShiftContext } from '@/src/domain/services/shiftSchedule';
 
 export type DayPhase = 'off' | 'before' | 'commuting' | 'working' | 'after';
 
@@ -250,12 +250,8 @@ export function getNowView({ dayState, weekState, previousWeekState, moveDoneTod
     energy: dayState.energy,
   };
   const basePlan = buildBrainPlan(snapshot);
-  const hasActualExit = Boolean(
-    dayState.actualExit
-    && dayState.actualExitAt
-    && dayState.actualExitShiftKey === shiftContext.key
-    && todayShift.type !== 'off',
-  );
+  const recordedExit = recordedExitForShift(dayState, shiftContext, now);
+  const hasActualExit = Boolean(recordedExit);
   const exitImpact = hasActualExit && dayState.actualExit
     ? assessExitReplanImpact(snapshot, basePlan, dayState.actualExit, {
       actualExitAt: dayState.actualExitAt ? new Date(dayState.actualExitAt) : undefined,
@@ -266,7 +262,7 @@ export function getNowView({ dayState, weekState, previousWeekState, moveDoneTod
   const plan = hasActualExit && dayState.actualExit
     ? replanAfterActualExit(snapshot, basePlan, dayState.actualExit, !needsExitReview)
     : basePlan;
-  const phase = phaseForShift(
+  const phase = hasActualExit ? 'after' : phaseForShift(
     shiftContext.startAt,
     shiftContext.endAt,
     todayShift.type === 'off',
@@ -293,7 +289,7 @@ export function getNowView({ dayState, weekState, previousWeekState, moveDoneTod
   }));
 
   const extraRealityMoments: { item: BrainMoment; at: Date }[] = [];
-  const endAt = shiftContext.endAt ? new Date(shiftContext.endAt) : null;
+  const endAt = recordedExit ?? (shiftContext.endAt ? new Date(shiftContext.endAt) : null);
   const inPostNightRecovery = Boolean(
     shiftContext.overnightCarry
     && endAt
@@ -301,7 +297,7 @@ export function getNowView({ dayState, weekState, previousWeekState, moveDoneTod
     && todayShift.type === 'night',
   );
 
-  if (inPostNightRecovery && endAt) {
+  if ((inPostNightRecovery || hasActualExit) && endAt) {
     const homeAt = new Date(endAt.getTime() + dayState.settings.commuteBackMin * 60_000);
     if (homeAt >= now) {
       extraRealityMoments.push({
@@ -334,7 +330,7 @@ export function getNowView({ dayState, weekState, previousWeekState, moveDoneTod
   const confirmedForNow = confirmedMomentsForNow(confirmedWeek, planning.habits, now, planning.moveHistory)
     .filter(({ at }) => {
       if (mainSleepWake && at < mainSleepWake) return false;
-      const context = shiftContextForDate(weekState, at);
+      const context = shiftContextForDate(weekState, at, 0, previousWeekState);
       if (!context.startAt || !context.endAt) return true;
       const leaveAt = new Date(context.startAt).getTime()
         - (dayState.settings.commuteOutMin + dayState.settings.bufferMin) * 60000;
@@ -365,7 +361,7 @@ export function getNowView({ dayState, weekState, previousWeekState, moveDoneTod
           return false;
         }
       }
-      if (needsExitReview && item.flexible) return false;
+      if (needsExitReview && item.flexible && item.type !== 'recovery') return false;
       return at.getTime() >= now.getTime();
     })
     .sort((a, b) => a.at.getTime() - b.at.getTime());
