@@ -10,6 +10,7 @@ import { RefreshableScrollView } from '@/src/components/AppRefresh';
 import { ImportantEventCard } from '@/src/components/ImportantEventCard';
 import { WeeklyPlannerPreview } from '@/src/components/WeeklyPlannerPreview';
 import { useWeekController } from '@/src/presentation/week/useWeekController';
+import { hasKnownWorkRoster } from '@/src/domain/services/shiftSchedule';
 import { shiftSummaryLabel } from '@/src/domain/services/weekPresentation';
 import { colors } from '@/src/theme/colors';
 import { shortLocalDateLabel } from '@/src/domain/services/calendarDate';
@@ -50,6 +51,8 @@ export default function WeekScreen() {
     applyPickedTime,
     closeTimePicker,
   } = useWeekController();
+  const rosterPending = !hasKnownWorkRoster(week) || rosterPending;
+  const canCopy = hasKnownWorkRoster(currentWeek);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -87,11 +90,12 @@ export default function WeekScreen() {
               </Pressable>
             ))}
           </View>
-          {selectedWeek === 1 && !nextPrepared ? (
-            <Text style={styles.nextHint}>Aún no has preparado el horario. Puedes copiar esta semana o editar los días. Al guardar el primer cambio, los demás días quedarán libres inicialmente; revísalos antes de planificar.</Text>
+          {rosterPending ? (
+            <Text style={styles.nextHint}>Aún no has confirmado un horario. Edita los días o confirma que toda la semana es libre. Revisa los siete días antes de planificar.</Text>
           ) : null}
           {selectedWeek === 1 ? (
             <Pressable accessibilityRole="button" style={styles.copyWeekButton} onPress={() => {
+              if (!canCopy) { Alert.alert('Horario pendiente', 'Prepara primero el horario de esta semana.'); return; }
               if (!nextPrepared) { copyCurrentToNext(); return; }
               Alert.alert(
                 '¿Reemplazar la próxima semana?',
@@ -106,7 +110,7 @@ export default function WeekScreen() {
             </Pressable>
           ) : null}
 
-          {selectedWeek === 1 && !nextPrepared ? <Text style={styles.summaryLine}>Horario pendiente de preparar</Text> : <Text style={styles.summaryLine}>{summary.workDays} jornadas · {summary.freeDays} libres · {summary.total} programadas</Text>}
+          {rosterPending ? <Text style={styles.summaryLine}>Horario pendiente de preparar</Text> : <Text style={styles.summaryLine}>{summary.workDays} jornadas · {summary.freeDays} libres · {summary.total} programadas</Text>}
 
           <View style={styles.daysCard}>
             {week.shifts.map((shift, index) => {
@@ -118,7 +122,7 @@ export default function WeekScreen() {
                     <View>
                       <Text style={styles.day}>{DAYS[shift.day]}</Text>
                       <Text style={[styles.dayShift, off && styles.dayOff]}>
-                        {selectedWeek === 1 && !nextPrepared ? 'Sin definir' : shiftSummaryLabel(shift)}
+                        {rosterPending ? 'Sin definir' : shiftSummaryLabel(shift)}
                       </Text>
                     </View>
                     <Text style={[styles.chevron, open && styles.chevronOpen]}>⌄</Text>
@@ -130,8 +134,8 @@ export default function WeekScreen() {
                         <Pressable style={[styles.segment, !off && styles.segmentActive]} accessibilityRole="radio" accessibilityState={{ checked: !off }} onPress={() => { if (off) setWorkDay(shift.day); }}>
                           <Text style={[styles.segmentText, !off && styles.segmentTextActive]}>Trabajo</Text>
                         </Pressable>
-                        <Pressable style={[styles.segment, off && !(selectedWeek === 1 && !nextPrepared) && styles.segmentOffActive]} accessibilityRole="radio" accessibilityState={{ checked: off && !(selectedWeek === 1 && !nextPrepared) }} onPress={() => { if (!off || (selectedWeek === 1 && !nextPrepared)) setFreeDay(shift.day); }}>
-                          <Text style={[styles.segmentText, off && !(selectedWeek === 1 && !nextPrepared) && styles.segmentTextActive]}>Libre</Text>
+                        <Pressable style={[styles.segment, off && !rosterPending && styles.segmentOffActive]} accessibilityRole="radio" accessibilityState={{ checked: off && !rosterPending }} onPress={() => { if (!off || rosterPending) setFreeDay(shift.day); }}>
+                          <Text style={[styles.segmentText, off && !rosterPending && styles.segmentTextActive]}>Libre</Text>
                         </Pressable>
                       </View>
 
@@ -187,7 +191,7 @@ export default function WeekScreen() {
             <Text style={styles.nextHint}>Los eventos con fecha se conservan entre semanas y se editan desde «Esta semana».</Text>
           )}
 
-          <WeeklyPlannerPreview key={JSON.stringify([selectedMonday, week.shifts, currentWeek.shifts, currentWeek.importantMoments])} week={currentWeek} selectedWeek={selectedWeek} />
+          <WeeklyPlannerPreview key={JSON.stringify([selectedMonday, week.shifts, currentWeek.shifts, currentWeek.importantMoments, week.organizedAt])} week={currentWeek} selectedWeek={selectedWeek} />
 
           <View style={[styles.ritualCard, week.organizedAt ? styles.ritualCardDone : null]}>
             <View style={styles.ritualStatusRow}>
@@ -203,11 +207,11 @@ export default function WeekScreen() {
             </View>
             {!week.organizedAt ? (
               <Pressable style={styles.ritualButton} onPress={() => {
-                if (selectedWeek === 1 && !nextPrepared) {
+                if (rosterPending) {
                   Alert.alert('¿Toda la semana libre?', 'Confirma solo si no tienes turnos de trabajo en ninguno de los siete días.', [{ text: 'Cancelar', style: 'cancel' }, { text: 'Confirmar semana libre', onPress: () => { if (completeRitual()) setCelebratingWeek(selectedMonday); } }]);
                 } else if (completeRitual()) setCelebratingWeek(selectedMonday);
               }}>
-                <Text style={styles.ritualButtonText}>{selectedWeek === 1 && !nextPrepared ? 'Confirmar semana libre' : 'Marcar horario revisado'}</Text>
+                <Text style={styles.ritualButtonText}>{rosterPending ? 'Confirmar semana libre' : 'Marcar horario revisado'}</Text>
               </Pressable>
             ) : null}
           </View>
