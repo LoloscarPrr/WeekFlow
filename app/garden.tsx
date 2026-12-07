@@ -11,16 +11,14 @@ import { loadDayState, loadFoodHistory, loadMoveHistory, loadWeekState, loadWeek
 import { colors } from '@/src/theme/colors';
 
 function statusStyle(status: GardenStatus) {
-  if (status === 'Equilibrado' || status === 'Con registros') return styles.statusBalanced;
-  if (status === 'En curso') return styles.statusInProgress;
-  if (status === 'Necesita atención') return styles.statusAttention;
+  if (status === 'Con registros') return styles.statusBalanced;
+  if (status === 'En curso' || status === 'Plan orientativo') return styles.statusInProgress;
   return styles.statusNoData;
 }
 
 function statusTextStyle(status: GardenStatus) {
-  if (status === 'Equilibrado' || status === 'Con registros') return styles.statusTextBalanced;
-  if (status === 'En curso') return styles.statusTextInProgress;
-  if (status === 'Necesita atención') return styles.statusTextAttention;
+  if (status === 'Con registros') return styles.statusTextBalanced;
+  if (status === 'En curso' || status === 'Plan orientativo') return styles.statusTextInProgress;
   return styles.statusTextNoData;
 }
 
@@ -60,15 +58,19 @@ export default function GardenScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <Brand />
         <Text style={styles.title}>Tu jardín esta semana.</Text>
+        <Text style={styles.intro}>Aquí ves tus registros y planes, no una evaluación de tu salud ni de tu vida.</Text>
 
         <Text style={styles.section}>TUS PILARES</Text>
         <View style={styles.list}>
           {pillars.map((pillar) => {
             const interactive = Boolean(pillar.route);
-            const noData = pillar.status === 'Sin datos' || pillar.status === 'Por configurar';
+            const noData = pillar.status === 'Sin datos' || pillar.status === 'Por configurar' || pillar.status === 'Sin registros';
             return (
               <Pressable
                 key={pillar.key}
+                accessibilityRole="button"
+                accessibilityLabel={`${pillar.title}. ${pillar.evidence} ${pillar.status}`}
+                accessibilityState={{ disabled: !interactive }}
                 style={({ pressed }) => [
                   styles.pillarCard,
                   noData && styles.pillarCardCompact,
