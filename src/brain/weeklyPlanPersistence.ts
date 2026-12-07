@@ -1,4 +1,5 @@
 import { RESTORED_PLAN_REVIEW_SIGNATURE } from '../data/backup/planningRestoreValidation';
+import { hasKnownWorkRoster } from '../domain/services/shiftSchedule';
 import { loadDailyEnergy } from './energyHistory';
 import { sqliteStateStore } from '../data/local/sqlite/SQLiteStateStore';
 import { loadWeekState, loadWeekStateForOffset, loadPreviousWeekState, hasPreparedNextWeek, loadDayState, loadMovePreferences, loadMoveHistory } from '../state/persistence';
@@ -81,6 +82,7 @@ function planForOffset(offset: 0 | 1): ConfirmedWeeklyPlan | null {
   // A legacy next-week confirmation against the old repeating roster must
   // not remain actionable until the user actually prepares that dated roster.
   if (offset === 1 && !hasPreparedNextWeek()) return null;
+  if (!hasKnownWorkRoster(loadWeekStateForOffset(offset))) return null;
   if (saved.workScheduleSignature && saved.workScheduleSignature !== weekScheduleSignature(
     saved.weekStart, loadWeekStateForOffset(offset),
   )) return null;
@@ -96,7 +98,7 @@ export function confirmedWeekNeedsReview(offset: 0 | 1): boolean {
   syncConfirmedWeekKeys();
   const saved = readPlan(offset === 0 ? KEY : NEXT_KEY);
   const expected = offset === 0 ? mondayOf(new Date()) : nextMondayKey(new Date());
-  if (saved?.weekStart === expected && saved.workScheduleSignature === RESTORED_PLAN_REVIEW_SIGNATURE) return true;
+  if (saved?.weekStart === expected && (saved.workScheduleSignature === RESTORED_PLAN_REVIEW_SIGNATURE || !hasKnownWorkRoster(loadWeekStateForOffset(offset)))) return true;
   return Boolean(saved && saved.weekStart === expected
     && saved.workScheduleSignature
     && saved.workScheduleSignature !== weekScheduleSignature(
@@ -118,6 +120,7 @@ export function confirmWeeklyProposal(
   if (isNext && !hasPreparedNextWeek()) {
     return { ok: false, reason: 'Primero configura la próxima semana. No se puede confirmar un plan sin conocer sus turnos.' };
   }
+  if (!hasKnownWorkRoster(loadWeekStateForOffset(targetOffset))) return { ok: false, reason: 'Configura los turnos o confirma que toda la semana es libre antes de planificar.' };
   if ('expectedCurrent' in options && JSON.stringify(loadConfirmedWeeklyPlanForOffset(targetOffset)) !== JSON.stringify(options.expectedCurrent)) {
     return { ok: false, reason: 'Cambió el plan semanal confirmado. Vuelve a revisar antes de reemplazarlo.' };
   }
