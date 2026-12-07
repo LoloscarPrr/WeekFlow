@@ -1,4 +1,5 @@
 import { sqliteStateStore } from '@/src/data/local/sqlite/SQLiteStateStore';
+import { USER_PROFILE_KEY } from '@/src/data/repositories/SQLiteUserProfileRepository';
 import { loadHabitsState } from '@/src/habits/persistence';
 import {
   cleanOnboardingName,
@@ -14,7 +15,6 @@ import {
   loadMoveHistory,
   loadUserProfile,
   loadWeekState,
-  saveUserProfile,
 } from '@/src/state/persistence';
 
 const ONBOARDING_STATE_KEY = 'onboarding-state';
@@ -46,17 +46,18 @@ export function shouldShowOnboarding() {
   return !loadOnboardingState().completed;
 }
 
-export function completeOnboarding(nextStep: OnboardingNextStep, now = new Date()) {
+/** Complete setup and preserve the existing profile in a single transaction.
+ * An empty optional name leaves the profile unchanged.
+ */
+export function completeOnboarding(nextStep: OnboardingNextStep, value = '', now = new Date()) {
+  const existing = sanitizeOnboardingState(sqliteStateStore.read<unknown>(ONBOARDING_STATE_KEY));
+  if (existing?.completed) return existing;
   const completed = completedOnboardingState('fresh', nextStep, now);
-  sqliteStateStore.write(ONBOARDING_STATE_KEY, completed);
-  return completed;
-}
-
-export function saveOnboardingName(value: string) {
   const name = cleanOnboardingName(value);
-  if (!name) return loadUserProfile();
   const current = loadUserProfile();
-  const next = { ...current, name };
-  saveUserProfile(next);
-  return next;
+  sqliteStateStore.writeBatch([
+    ...(name && name !== current.name ? [{ key: USER_PROFILE_KEY, value: { ...current, name } }] : []),
+    { key: ONBOARDING_STATE_KEY, value: completed },
+  ]);
+  return completed;
 }

@@ -448,3 +448,44 @@ const guided = fs.readFileSync('src/food/FoodGuidedRecipe.tsx','utf8');
 assert.match(guided,/if \(completed.current\) return/);
 assert.match(guided,/¿Salir de la receta\?/);
 console.log('Prepared food consumption atomicity and customer action regressions passed.');
+
+const onboardingCore = load('src/onboarding/core.ts', () => { throw Error('unexpected import'); });
+const onboardingPersistence = load('src/onboarding/persistence.ts', name => {
+  if (name.endsWith('/SQLiteStateStore')) return { sqliteStateStore: store };
+  if (name.endsWith('/SQLiteUserProfileRepository')) return { USER_PROFILE_KEY: 'user-profile' };
+  if (name.endsWith('/habits/persistence')) return { loadHabitsState: () => ({ habits: [], completions: [] }) };
+  if (name.endsWith('/onboarding/core')) return onboardingCore;
+  if (name.endsWith('/state/persistence')) return {
+    loadUserProfile: () => store.read('user-profile') ?? defaults.defaultUserProfile,
+    loadWeekState: () => defaults.defaultWeekState,
+    loadMoveHistory: () => [],
+    loadFoodHistory: () => [],
+  };
+  throw Error('unexpected import ' + name);
+});
+rows.clear();
+assert.equal(onboardingPersistence.shouldShowOnboarding(), true, 'fresh user sees onboarding');
+store.write('user-profile', {name:'Original',scheduleName:'Mi turno'});
+const profileBefore = rows.get('user-profile');
+failKey = 'onboarding-state';
+assert.throws(() => onboardingPersistence.completeOnboarding('week','Nuevo',now), /simulated write failure/);
+assert.equal(rows.get('user-profile'),profileBefore,'failed onboarding rolls back profile');
+assert.equal(store.read('onboarding-state'),null,'failed onboarding leaves no completion');
+failKey = null;
+const savedSetup = onboardingPersistence.completeOnboarding('week','  Nuevo  ',now);
+assert.equal(savedSetup.completed,true);
+assert.equal(store.read('user-profile').name,'Nuevo');
+assert.equal(store.read('user-profile').scheduleName,'Mi turno');
+assert.equal(store.read('onboarding-state').source,'fresh');
+assert.equal(onboardingPersistence.shouldShowOnboarding(),false);
+assert.equal(onboardingPersistence.completeOnboarding('later','Otro',now).nextStep,'week','duplicate completion preserves first choice');
+assert.equal(store.read('user-profile').name,'Nuevo');
+rows.clear();
+onboardingPersistence.completeOnboarding('later',' ',now);
+assert.equal(store.read('user-profile'),null,'optional name does not create a profile unnecessarily');
+assert.equal(store.read('onboarding-state').nextStep,'later');
+rows.clear();
+store.write('user-profile',{name:'Existing',scheduleName:''});
+assert.equal(onboardingPersistence.shouldShowOnboarding(),false,'existing user skips welcome');
+assert.equal(store.read('onboarding-state').source,'legacy');
+console.log('Onboarding atomic completion, repeat protection and legacy migration tests passed (mock native database).');
