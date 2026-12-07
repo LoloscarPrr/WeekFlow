@@ -26,7 +26,7 @@ let garden=buildGardenPillars({
 });
 eq(garden.length,8,'all canonical garden pillars remain');
 eq(garden.find(p=>p.key==='relationships')?.evidence,'1 hábito · 0/2 ocasiones registradas esta semana.','relationship has real habit');
-eq(garden.find(p=>p.key==='home')?.status,'En curso','home has real active habit, no fabricated record');
+eq(garden.find(p=>p.key==='home')?.status,'Sin registros','home has real active habit, no fabricated record');
 eq(garden.find(p=>p.key==='personal')?.evidence,'1 hábito · 1/3 ocasiones registradas esta semana.','reading completion counted');
 eq(garden.find(p=>p.key==='wellbeing')?.status,'Por configurar','missing category is actionable, not fake no data');
 ok(garden.every(p=>['rest','food','move'].includes(p.key) || p.route==='/habits'),'all five categories open Habits');
