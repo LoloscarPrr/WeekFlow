@@ -295,8 +295,10 @@ export function completeHabit(
   mode: HabitCompletionMode,
   date = new Date(),
 ): HabitsState {
-  if (!state.habits.some((habit) => habit.id === habitId)) return state;
+  const habit = state.habits.find(item => item.id === habitId && item.active);
+  if (!habit || !isMode(mode) || (mode === 'mini' && !habit.miniVersion)) return state;
   const key = localHabitDateKey(date);
+  if (completionForDate(state, habitId, date)?.mode === mode) return state;
   const completion: HabitCompletion = {
     habitId,
     date: key,
@@ -341,6 +343,6 @@ export function completionsThisWeek(
     if (item.habitId !== habitId) return false;
     const [year, month, day] = item.date.split('-').map(Number);
     const itemDate = new Date(year, month - 1, day);
-    return itemDate >= start && itemDate < end;
+    return itemDate >= start && itemDate < end && item.date <= localHabitDateKey(date);
   }).length;
 }
