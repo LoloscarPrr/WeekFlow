@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useFocusEffect } from 'expo-router';
+import { useFocusedCalendarRefresh } from '@/src/presentation/layout/useFocusedCalendarRefresh';
 import { recordDailyEnergy } from '@/src/brain/energyHistory';
 import { getNowView, loadNowPlanningState } from '@/src/application/useCases/getNowView';
 import { moveDoneFromHistoryOnDate } from '@/src/domain/services/nowMoveCompletion';
-import { mondayKey } from '@/src/domain/services/weekWindow';
 import {
   correctActualExitTime as correctActualExitTimeUseCase,
   registerActualExit,
@@ -25,7 +24,6 @@ export function useNowController() {
   const [dayState, setDayState] = useState(() => loadDayState());
   const [weekState, setWeekState] = useState(() => loadWeekState());
   const [previousWeekState, setPreviousWeekState] = useState(() => loadPreviousWeekState());
-  const [loadedMonday, setLoadedMonday] = useState(() => mondayKey(new Date()));
   const [clockNow, setClockNow] = useState(() => new Date());
   const [planningState, setPlanningState] = useState(loadNowPlanningState);
 
@@ -34,30 +32,11 @@ export function useNowController() {
     setDayState(loadDayState());
     setWeekState(loadWeekState());
     setPreviousWeekState(loadPreviousWeekState());
-    setLoadedMonday(mondayKey(now));
     setClockNow(now);
     setPlanningState(loadNowPlanningState());
   }, []);
 
-  useFocusEffect(
-    useCallback(() => {
-      refreshNow();
-    }, [refreshNow]),
-  );
-
-  useEffect(() => {
-    const timer = setInterval(() => setClockNow(new Date()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
-
-  // Keep Ahora correct if it stays open as Monday begins.
-  useEffect(() => {
-    if (mondayKey(clockNow) !== loadedMonday) {
-      setWeekState(loadWeekState());
-      setPreviousWeekState(loadPreviousWeekState());
-      setLoadedMonday(mondayKey(clockNow));
-    }
-  }, [clockNow, loadedMonday]);
+  useFocusedCalendarRefresh(refreshNow, setClockNow);
 
   useEffect(() => {
     saveDayState(dayState);
