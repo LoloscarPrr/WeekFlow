@@ -1,29 +1,40 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { Brand } from '@/src/components/Brand';
+import { KeyboardAwareScrollView, KeyboardAwareTextInput as TextInput } from '@/src/components/KeyboardAwareScrollView';
 import { cleanOnboardingName } from '@/src/onboarding/core';
-import { completeOnboarding, saveOnboardingName } from '@/src/onboarding/persistence';
+import { completeOnboarding } from '@/src/onboarding/persistence';
 import { loadUserProfile } from '@/src/state/persistence';
 import { colors } from '@/src/theme/colors';
 
 export default function OnboardingScreen() {
   const [name, setName] = useState(() => loadUserProfile().name);
 
+  const finishing = useRef(false);
+  const [saving, setSaving] = useState(false);
+
   function finish(next: 'week' | 'later') {
-    const cleanName = cleanOnboardingName(name);
-    if (cleanName) saveOnboardingName(cleanName);
-    completeOnboarding(next);
+    if (finishing.current) return;
+    finishing.current = true;
+    setSaving(true);
+    try {
+      completeOnboarding(next, cleanOnboardingName(name));
+    } catch {
+      finishing.current = false;
+      setSaving(false);
+      Alert.alert('No se pudo guardar la configuración', 'Tus datos anteriores no se modificaron. Puedes volver a intentarlo.');
+      return;
+    }
     router.replace(next === 'week' ? '/week' : '/');
   }
 
@@ -33,20 +44,22 @@ export default function OnboardingScreen() {
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <ScrollView
+        <KeyboardAwareScrollView
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
           <Brand />
 
           <View style={styles.hero}>
             <Text style={styles.eyebrow}>BIENVENIDO A WEEKFLOW</Text>
-            <Text style={styles.title}>Tu semana. Tu ritmo. Tu equilibrio.</Text>
+            <Text accessibilityRole="header" style={styles.title}>Tu semana. Tu ritmo. Tu equilibrio.</Text>
+            <Text style={styles.copy}>Organiza tus turnos y actividades, con sugerencias que se adaptan a tu horario y energía.</Text>
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>¿Cómo quieres que te llamemos?</Text>
+            <Text style={styles.cardTitle}>¿Cómo quieres que te llamemos? (opcional)</Text>
             <TextInput
               value={name}
               onChangeText={setName}
@@ -58,16 +71,18 @@ export default function OnboardingScreen() {
               autoCapitalize="words"
               accessibilityLabel="Tu nombre"
             />
-            <Text style={styles.hint}>No necesitas crear una cuenta.</Text>
+            <Text style={styles.hint}>No necesitas crear una cuenta. Tu nombre y planificación se guardan en este dispositivo.</Text>
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Tu semana manda</Text>
-            <Text style={styles.copy}>Puedes configurar tus jornadas ahora o después.</Text>
+            <Text style={styles.cardTitle}>Configura tu horario</Text>
+            <Text style={styles.copy}>Puedes revisar tus turnos ahora o hacerlo más adelante desde Semana. Si todavía no los configuras, revisa las sugerencias antes de seguirlas.</Text>
 
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Configurar mi semana"
+              accessibilityState={{ disabled: saving }}
+              disabled={saving}
               style={styles.primary}
               onPress={() => finish('week')}
             >
@@ -76,15 +91,17 @@ export default function OnboardingScreen() {
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Entrar a WeekFlow"
+              accessibilityLabel="Entrar a WeekFlow sin configurar turnos"
+              accessibilityState={{ disabled: saving }}
+              disabled={saving}
               style={styles.secondary}
               onPress={() => finish('later')}
             >
-              <Text style={styles.secondaryText}>Entrar a WeekFlow</Text>
+              <Text style={styles.secondaryText}>Configurar más tarde</Text>
             </Pressable>
           </View>
 
-        </ScrollView>
+        </KeyboardAwareScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
