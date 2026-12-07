@@ -3,7 +3,7 @@ import type { UserProfileRepository } from '@/src/domain/repositories/UserProfil
 import { sqliteStateStore } from '@/src/data/local/sqlite/SQLiteStateStore';
 import { migrateUserProfile } from '@/src/data/migrations/stateMigrations';
 
-const USER_PROFILE_KEY = 'user-profile';
+export const USER_PROFILE_KEY = 'user-profile';
 
 export class SQLiteUserProfileRepository implements UserProfileRepository {
   load(): UserProfile {
