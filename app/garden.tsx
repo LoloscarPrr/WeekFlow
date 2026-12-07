@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
-import { router, useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useFocusedCalendarRefresh } from '@/src/presentation/layout/useFocusedCalendarRefresh';
 import { Brand } from '@/src/components/Brand';
 import { getRestView } from '@/src/application/useCases/getRestView';
 import { buildGardenPillars, type GardenStatus } from '@/src/garden/summary';
@@ -43,7 +44,7 @@ export default function GardenScreen() {
   const pillars = useMemo(() => snapshot.pillars, [snapshot.pillars]);
 
   const refresh = useCallback(() => setSnapshot(loadGardenSnapshot()), []);
-  useFocusEffect(useCallback(() => refresh(), [refresh]));
+  useFocusedCalendarRefresh(refresh);
 
   function openPillar(pillar: ReturnType<typeof buildGardenPillars>[number]) {
     const route = pillar.route;
