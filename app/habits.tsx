@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useFocusedCalendarRefresh } from '@/src/presentation/layout/useFocusedCalendarRefresh';
 import { Brand } from '@/src/components/Brand';
 import { KeyboardAwareScrollView, KeyboardAwareTextInput as TextInput } from '@/src/components/KeyboardAwareScrollView';
 import {
@@ -64,7 +65,7 @@ export default function HabitsScreen() {
   const replanOptions = nextHabitPlanDates(new Date(), 7);
 
   const refresh = useCallback(() => { setHabitsState(loadHabitsState()); setConfirmedPlan(loadConfirmedWeeklyPlan()); }, []);
-  useFocusEffect(useCallback(() => refresh(), [refresh]));
+  useFocusedCalendarRefresh(refresh);
   useEffect(() => {
     if (!editingId && isGardenHabitCategory(incomingCategory)) setGardenCategory(incomingCategory);
   }, [editingId, incomingCategory]);
@@ -247,7 +248,7 @@ export default function HabitsScreen() {
                     {today ? (
                       <View style={styles.todayRow}>
                         <View style={styles.grow}><Text style={styles.todayLabel}>HOY</Text><Text style={styles.todayDone}>{today.mode === 'mini' ? 'Mini-versión hecha' : 'Hecho'}</Text></View>
-                        <Pressable style={styles.secondaryButton} onPress={() => persist(undoHabitCompletion(loadHabitsState(), habit.id))}><Text style={styles.secondaryText}>Deshacer</Text></Pressable>
+                        <Pressable style={styles.secondaryButton} onPress={() => persist(undoHabitCompletion(loadHabitsState(), habit.id, dateFromKey(today.date)))}><Text style={styles.secondaryText}>Deshacer</Text></Pressable>
                       </View>
                     ) : (
                       <>
