@@ -7,6 +7,7 @@ import {
   confirmedWeekNeedsReview,
 } from '@/src/brain/weeklyPlanPersistence';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { hasKnownWorkRoster } from '@/src/domain/services/shiftSchedule';
 import type { WeekSchedule } from '@/src/domain/entities/Shift';
 import { loadDailyEnergy } from '@/src/brain/energyHistory';
 import { hasPreparedNextWeek, loadWeekStateForOffset, loadPreviousWeekState } from '@/src/state/persistence';
@@ -38,7 +39,7 @@ export function WeeklyPlannerPreview({ week, selectedWeek = 0 }: { week: WeekSch
     setMovePreferences(loadMovePreferences());
   }, [selectedWeek]));
   const reviewRequired = confirmedWeekNeedsReview(selectedWeek);
-  const canPreview = selectedWeek === 0 || hasPreparedNextWeek();
+  const canPreview = (selectedWeek === 0 || hasPreparedNextWeek()) && hasKnownWorkRoster(loadWeekStateForOffset(selectedWeek));
 
   function configureMove(patch: Partial<typeof movePreferences>) {
     const next = sanitizeMovePreferences({ ...loadMovePreferences(), ...patch });
@@ -65,6 +66,11 @@ export function WeeklyPlannerPreview({ week, selectedWeek = 0 }: { week: WeekSch
     if (selectedWeek === 1 && !hasPreparedNextWeek()) {
       setProposal(null);
       Alert.alert('Horario pendiente', 'Configura o copia el horario de la próxima semana antes de organizar tus actividades.');
+      return;
+    }
+    if (!hasKnownWorkRoster(loadWeekStateForOffset(selectedWeek))) {
+      setProposal(null);
+      Alert.alert('Horario pendiente', 'Configura los turnos o confirma que toda la semana es libre antes de planificar.');
       return;
     }
     const day = loadDayState();
@@ -121,7 +127,7 @@ export function WeeklyPlannerPreview({ week, selectedWeek = 0 }: { week: WeekSch
       {reviewRequired ? (
         <Text style={styles.warning}>Tu horario o las condiciones de tu plan cambiaron. Revisa y confirma una nueva propuesta para mantener tus actividades y recordatorios al día.</Text>
       ) : null}
-      {!canPreview ? <Text style={styles.copy}>Prepara el horario de la próxima semana para ver una propuesta.</Text> : null}
+      {!canPreview ? <Text style={styles.copy}>Configura los turnos o confirma una semana libre para ver una propuesta.</Text> : null}
       <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canPreview }} disabled={!canPreview} style={[styles.button, !canPreview && { opacity: 0.45 }]} onPress={preview}>
         <Text style={styles.buttonText}>{proposal ? 'Volver a calcular' : 'Ver propuesta semanal'}</Text>
       </Pressable>
