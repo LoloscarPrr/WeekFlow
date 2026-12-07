@@ -1,5 +1,6 @@
 import type { WeekSchedule } from '../entities/Shift';
 import { defaultWeekState } from '../defaults';
+import { hasKnownWorkRoster } from './shiftSchedule';
 import { localDateKeyForWeekday, parseLocalDateKey } from './calendarDate';
 
 export type AnchoredWeek = { weekStart: string; week: WeekSchedule };
@@ -46,7 +47,7 @@ export function advanceWeekWindow(
     ...next,
     importantMoments: preserveDatedMoments(next, current),
     // A prepared next-week roster is already organized: no second Monday ritual.
-    organizedAt: prepared ? (prepared.organizedAt ?? now.toISOString()) : null,
+    organizedAt: prepared && hasKnownWorkRoster(prepared) ? (prepared.organizedAt ?? now.toISOString()) : null,
   };
   return {
     current: promoted, rotated: true,
