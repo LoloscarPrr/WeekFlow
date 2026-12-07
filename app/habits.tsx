@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Brand } from '@/src/components/Brand';
@@ -25,7 +25,7 @@ import { colors } from '@/src/theme/colors';
 import { syncLivePlanReminders } from '@/src/services/notifications';
 import { loadConfirmedWeeklyPlan, removeHabitFromConfirmedWeeklyPlan, type ConfirmedWeeklyPlan } from '@/src/brain/weeklyPlanPersistence';
 
-const frequencyOptions = [1, 2, 3, 4, 5, 7] as const;
+const frequencyOptions = [1, 2, 3, 4, 5, 6, 7] as const;
 const shortDays = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'] as const;
 
 function targetCopy(target: number) {
@@ -84,7 +84,14 @@ export default function HabitsScreen() {
 
   function submitHabit() {
     if (!name.trim()) return;
-    persist(upsertHabit(habitsState, { name, miniVersion, targetPerWeek, gardenCategory }, editingId ? { id: editingId } : undefined));
+    const latest = loadHabitsState();
+    if (editingId && !latest.habits.some(habit => habit.id === editingId && habit.active)) {
+      setHabitsState(latest);
+      resetForm();
+      Alert.alert('Hábito no disponible', 'Este hábito ya no está activo.');
+      return;
+    }
+    persist(upsertHabit(latest, { name, miniVersion, targetPerWeek, gardenCategory }, editingId ? { id: editingId } : undefined));
     resetForm();
   }
 
@@ -122,12 +129,16 @@ export default function HabitsScreen() {
   }
 
   function markHabit(habitId: string, mode: 'full' | 'mini') {
-    persist(completeHabit(habitsState, habitId, mode));
+    const latest = loadHabitsState();
+    const next = completeHabit(latest, habitId, mode);
+    if (next !== latest) persist(next); else setHabitsState(latest);
     if (replanningId === habitId) setReplanningId(null);
   }
 
   function moveHabit(habitId: string, dateKey: string) {
-    persist(replanHabit(habitsState, habitId, dateKey));
+    const latest = loadHabitsState();
+    const next = replanHabit(latest, habitId, dateKey);
+    if (next !== latest) persist(next); else setHabitsState(latest);
     setReplanningId(null);
   }
 
@@ -152,7 +163,8 @@ export default function HabitsScreen() {
               {[{key: null, title: 'Sin categoría'}, ...GARDEN_HABIT_CATEGORIES].map((item) => (
                 <Pressable
                   key={item.key ?? 'uncategorized'}
-                  accessibilityRole="button"
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: gardenCategory === item.key }}
                   accessibilityLabel={'Categoría ' + item.title}
                   onPress={() => setGardenCategory(item.key)}
                   style={[styles.frequencyChip, gardenCategory === item.key && styles.frequencyChipActive]}>
@@ -160,12 +172,12 @@ export default function HabitsScreen() {
                 </Pressable>
               ))}
             </View>
-            <Text style={styles.fieldLabel}>Frecuencia flexible</Text>
+            <Text style={styles.fieldLabel}>Frecuencia flexible (veces por semana)</Text>
             <View style={styles.frequencyRow}>
               {frequencyOptions.map((option) => {
                 const active = targetPerWeek === option;
                 return (
-                  <Pressable key={option} onPress={() => setTargetPerWeek(option)} style={[styles.frequencyChip, active && styles.frequencyChipActive]}>
+                  <Pressable key={option} accessibilityRole="radio" accessibilityState={{ checked: active }} accessibilityLabel={targetCopy(option)} onPress={() => setTargetPerWeek(option)} style={[styles.frequencyChip, active && styles.frequencyChipActive]}>
                     <Text style={[styles.frequencyText, active && styles.frequencyTextActive]}>{option}×</Text>
                   </Pressable>
                 );
@@ -219,14 +231,15 @@ export default function HabitsScreen() {
 
                     {confirmedSlots.length > 0 ? (
                       <View style={styles.planNote}>
-                        <Text style={styles.planLabel}>SESIONES DE SEMANA CONFIRMADA</Text>
+                        <Text style={styles.planLabel}>ACTIVIDADES PROGRAMADAS EN SEMANA</Text>
                         {confirmedSlots.map(s => <Text key={s.id} style={styles.planCopy}>{planDateLabel(s.date)} · {s.start}–{s.end}{s.variant === 'mini' ? ' · Mini' : ''}</Text>)}
+                        <Pressable accessibilityRole="button" onPress={() => router.push('/week')}><Text style={styles.flexibleText}>Revisar planificación en Semana</Text></Pressable>
                       </View>
                     ) : null}
 
                     {activePlan && !today ? (
                       <View style={styles.planNote}>
-                        <Text style={styles.planLabel}>PRÓXIMA OCASIÓN</Text>
+                        <Text style={styles.planLabel}>PRÓXIMA OCASIÓN PERSONAL</Text>
                         <Text style={styles.planCopy}>{planDateLabel(activePlan)}</Text>
                       </View>
                     ) : null}
@@ -234,7 +247,7 @@ export default function HabitsScreen() {
                     {today ? (
                       <View style={styles.todayRow}>
                         <View style={styles.grow}><Text style={styles.todayLabel}>HOY</Text><Text style={styles.todayDone}>{today.mode === 'mini' ? 'Mini-versión hecha' : 'Hecho'}</Text></View>
-                        <Pressable style={styles.secondaryButton} onPress={() => persist(undoHabitCompletion(habitsState, habit.id))}><Text style={styles.secondaryText}>Deshacer</Text></Pressable>
+                        <Pressable style={styles.secondaryButton} onPress={() => persist(undoHabitCompletion(loadHabitsState(), habit.id))}><Text style={styles.secondaryText}>Deshacer</Text></Pressable>
                       </View>
                     ) : (
                       <>
@@ -243,10 +256,11 @@ export default function HabitsScreen() {
                           {habit.miniVersion ? <Pressable style={styles.secondaryButtonGrow} onPress={() => markHabit(habit.id, 'mini')}><Text style={styles.secondaryText}>Versión mini</Text></Pressable> : null}
                         </View>
                         <Pressable style={styles.moveButton} onPress={() => setReplanningId(isReplanning ? null : habit.id)}>
-                          <Text style={styles.secondaryText}>{activePlan ? 'Cambiar día' : 'Mover'}</Text>
+                          <Text style={styles.secondaryText}>{activePlan ? 'Cambiar día' : 'Elegir día'}</Text>
                         </Pressable>
                         {isReplanning ? (
                           <View style={styles.replanPanel}>
+                            <Text style={styles.planCopy}>Fecha personal de referencia. No cambia los horarios confirmados en Semana ni programa una alarma.</Text>
                                       <View style={styles.replanOptions}>
                               {replanOptions.map((dateKey) => (
                                 <Pressable key={dateKey} style={[styles.replanChip, activePlan === dateKey && styles.frequencyChipActive]} onPress={() => moveHabit(habit.id, dateKey)}>
@@ -254,7 +268,7 @@ export default function HabitsScreen() {
                                 </Pressable>
                               ))}
                             </View>
-                            {activePlan ? <Pressable onPress={() => { persist(clearHabitPlan(habitsState, habit.id)); setReplanningId(null); }}><Text style={styles.flexibleText}>Dejar flexible</Text></Pressable> : null}
+                            {activePlan ? <Pressable onPress={() => { persist(clearHabitPlan(loadHabitsState(), habit.id)); setReplanningId(null); }}><Text style={styles.flexibleText}>Dejar flexible</Text></Pressable> : null}
                           </View>
                         ) : null}
                       </>

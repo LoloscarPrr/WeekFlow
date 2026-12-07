@@ -105,3 +105,11 @@ const stalePlan = sanitizeHabitsState({
 equal(visibleHabitPlan(stalePlan.habits[0], new Date(2026, 9, 2)), null, 'una fecha pasada deja de presentarse como compromiso activo');
 
 console.log('✓ Habits soporta frecuencia flexible, mini-versiones y reprogramación sin culpa');
+
+const same = completeHabit(state, 'leer', 'full', new Date(2026,9,3,13,0));
+equal(same, state, 'repeated completion of same mode is a no-op');
+const noMini = upsertHabit({habits:[],completions:[]},{name:'Caminar',targetPerWeek:6},{id:'walk',now:createdAt});
+equal(completeHabit(noMini,'walk','mini',createdAt),noMini,'mini requires a defined version');
+const inactive = {...noMini,habits:noMini.habits.map(h=>({...h,active:false}))};
+equal(completeHabit(inactive,'walk','full',createdAt),inactive,'inactive habit cannot be completed');
+equal(completionsThisWeek(state,'leer',new Date(2026,9,2,12)),1,'future day excluded from weekly evidence');
