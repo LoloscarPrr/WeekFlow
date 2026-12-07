@@ -1,7 +1,8 @@
 import { defaultWeekState } from '../src/domain/defaults';
 import { advanceWeekWindow, addWeek, emptyWeek, mondayKey, nextWeekSchedule, type WeekWindow } from '../src/domain/services/weekWindow';
-import { shiftContextForDate, nextWorkingShift } from '../src/domain/services/shiftSchedule';
+import { hasKnownWorkRoster, shiftContextForDate, nextWorkingShift } from '../src/domain/services/shiftSchedule';
 import { buildLivePlanReminders } from '../src/domain/services/reminderPlan';
+import { completeWeekRitual, upsertImportantMoment, removeImportantMoment } from '../src/application/useCases/updateWeekSchedule';
 import { defaultDayState } from '../src/domain/defaults';
 import type { WeekSchedule } from '../src/domain/entities/Shift';
 
@@ -67,3 +68,16 @@ yes(!notify.some(item=>item.id==='shift-2026-11-02-13:00'),'future reminder neve
 const twoWeeksAhead = buildLivePlanReminders(defaultDayState,current,new Date(2026,10,1,11),14,following);
 yes(!twoWeeksAhead.some(item=>item.id.startsWith('shift-2026-11-09')), 'no invented repeat of next roster beyond two-week window');
 console.log('Week two-roster rollover, local Monday, Sunday carry and future reminder tests passed.');
+
+const blank = emptyWeek();
+eq(hasKnownWorkRoster(blank),false,'new blank roster is unknown, not a free week');
+eq(hasKnownWorkRoster(following),true,'existing working roster remains valid');
+const reviewedFree = completeWeekRitual(blank,'2026-11-01T10:00:00.000Z');
+eq(hasKnownWorkRoster(reviewedFree),true,'explicit all-free confirmation is valid');
+const withEvent = upsertImportantMoment(reviewedFree,{id:'test',date:'2026-11-04',day:2,time:'18:00',title:'Evento'});
+eq(hasKnownWorkRoster(withEvent),true,'event edits do not unconfirm a reviewed free roster');
+eq(hasKnownWorkRoster(removeImportantMoment(withEvent,'test')),true,'event removal preserves reviewed free roster');
+const promotedBlank = advanceWeekWindow({...window,next:{weekStart:'2026-11-02',week:blank}},current,new Date(2026,10,2,0));
+eq(hasKnownWorkRoster(promotedBlank.current),false,'saving a blank next roster does not silently confirm free week on Monday');
+const promotedFree = advanceWeekWindow({...window,next:{weekStart:'2026-11-02',week:reviewedFree}},current,new Date(2026,10,2,0));
+eq(hasKnownWorkRoster(promotedFree.current),true,'explicitly reviewed free week stays confirmed after rollover');
