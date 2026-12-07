@@ -4,7 +4,7 @@ import { AppState } from 'react-native';
 import { localDateKey } from '@/src/domain/services/calendarDate';
 
 /** No database polling: reload on focus/resume or a changed local date/UTC offset. */
-export function useFocusedCalendarRefresh(refresh: () => void) {
+export function useFocusedCalendarRefresh(refresh: () => void, tick?: (now: Date) => void) {
   useFocusEffect(useCallback(() => {
     const signature = (now: Date) => localDateKey(now) + ':' + now.getTimezoneOffset();
     let observed = signature(new Date());
@@ -15,7 +15,9 @@ export function useFocusedCalendarRefresh(refresh: () => void) {
     reload();
     const timer = setInterval(() => {
       if (AppState.currentState !== 'active') return;
-      if (signature(new Date()) !== observed) reload();
+      const now = new Date();
+      if (signature(now) !== observed) reload();
+      else tick?.(now);
     }, 30_000);
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') reload();
@@ -24,5 +26,5 @@ export function useFocusedCalendarRefresh(refresh: () => void) {
       clearInterval(timer);
       subscription.remove();
     };
-  }, [refresh]));
+  }, [refresh, tick]));
 }
