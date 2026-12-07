@@ -18,6 +18,16 @@ export type UpcomingShift = {
   key: string;
 };
 
+/** An entirely blank roster is not evidence of a free week. Existing working
+ * rosters keep their meaning; an all-free roster needs explicit review.
+ * Per-day unknown status is not represented by the legacy storage model.
+ */
+export function hasKnownWorkRoster(week: WeekSchedule): boolean {
+  if (week.organizedAt && Number.isFinite(Date.parse(week.organizedAt))) return true;
+  const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
+  return week.shifts.some(shift => shift.type !== 'off' && clock.test(shift.start) && clock.test(shift.end) && shift.start !== shift.end);
+}
+
 export function localDateKey(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }

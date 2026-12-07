@@ -4,6 +4,7 @@ import { getNowView } from '@/src/application/useCases/getNowView';
 import { correctActualExitTime } from '@/src/application/useCases/registerActualExit';
 import { assessExitReplanImpact } from '@/src/brain/exitImpact';
 import { describeExitImpact } from '@/src/assistant/exitExplanation';
+import { hasKnownWorkRoster } from '@/src/domain/services/shiftSchedule';
 import { getRestView } from '@/src/application/useCases/getRestView';
 import { buildAssistantRealState } from '@/src/assistant/context';
 import { interpretAssistantText } from '@/src/assistant/interpret';
@@ -133,6 +134,12 @@ export function useAssistantController() {
         setAssistantMessage('Primero prepara tu horario de la próxima semana en Semana para que podamos organizar tus entrenamientos y hábitos.');
         return 'answered' as const;
       }
+      if (!hasKnownWorkRoster(loadWeekStateForOffset(weekly.weekOffset))) {
+        setPendingProposal(null);
+        setPendingWeekly(null);
+        setAssistantMessage('Configura los turnos o confirma que toda la semana es libre desde Semana antes de planificar actividades.');
+        return 'answered' as const;
+      }
       const dayState = loadDayState();
       const proposal = proposeWeeklyPlan({
         week: loadWeekStateForOffset(weekly.weekOffset),
@@ -170,6 +177,12 @@ export function useAssistantController() {
       const weekState = loadWeekState();
       const doneToday = moveSessionDoneToday(now);
       const nowView = getNowView({ dayState, weekState, moveDoneToday: doneToday, now });
+      if (nowView.rosterPending) {
+        setContext(readAssistantContext(now));
+        setPendingProposal(null);
+        setAssistantMessage('Todavía no conocemos tu horario. Puedes registrar tus actividades, pero para recomendar momentos libres necesito que configures tus turnos en Semana.');
+        return 'answered' as const;
+      }
       const restView = getRestView(dayState, weekState, now, loadWeekStateForOffset(1), loadPreviousWeekState());
       const preferences = loadMovePreferences();
       const last = loadMoveHistory()[0];

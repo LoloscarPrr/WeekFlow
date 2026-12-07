@@ -46,8 +46,16 @@ const planner = read('src/components/WeeklyPlannerPreview.tsx');
 assert(planner.includes('disabled={!canPreview}'), 'Proposal unavailable before next roster is prepared');
 assert(planner.includes('confirmed && !reviewRequired'), 'Stale confirmation cannot appear as active');
 assert(planner.includes('Planificar actividades') && planner.includes('Confirmar actividades'), 'Activity proposal distinguished from roster review');
-assert(weekScreen.includes('key={JSON.stringify([selectedMonday, week.shifts, currentWeek.shifts, currentWeek.importantMoments])}'), 'Changing the roster or important events invalidates the old proposal component');
+assert(weekScreen.includes('key={JSON.stringify([selectedMonday, week.shifts, currentWeek.shifts, currentWeek.importantMoments, week.organizedAt])}'), 'Changing the roster or important events invalidates the old proposal component');
 const events = read('src/components/ImportantEventCard.tsx');
 assert(events.includes("Alert.alert('¿Eliminar este evento?'"), 'Destructive event action requires confirmation');
 assert(events.includes('setWhen(defaultImportantEventWhen())'), 'New event begins with a fresh date/time');
 console.log('week ritual flow regression: PASS');
+
+assert(weekScreen.includes('const rosterPending = !hasKnownWorkRoster(week)'), 'both current and next blank rosters are pending');
+assert(planner.includes('hasKnownWorkRoster(loadWeekStateForOffset(selectedWeek))'), 'proposal checks roster readiness');
+const nowView = read('src/application/useCases/getNowView.ts');
+assert(nowView.includes('rosterPending ? [] : datedPlanMoments'), 'blank roster does not generate a day-off routine');
+assert(nowView.includes('rosterPending ? upcomingMoments : timelineAfterFeaturedMoment'), 'explicit events remain visible when roster is pending');
+const brainPersistence = read('src/brain/weeklyPlanPersistence.ts');
+assert(brainPersistence.includes('!hasKnownWorkRoster(loadWeekStateForOffset(targetOffset))'), 'confirmation gate also protects non-UI callers');

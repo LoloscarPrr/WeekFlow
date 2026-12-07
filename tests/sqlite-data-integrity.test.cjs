@@ -106,7 +106,13 @@ console.log('Local SQLite integrity and transaction regression tests passed (moc
 const format = load('src/data/backup/localBackup.ts', () => { throw Error('unexpected import'); });
 const calendar = load('src/domain/services/calendarDate.ts', () => { throw Error('unexpected import'); });
 const defaults = load('src/domain/defaults.ts', () => { throw Error('unexpected import'); });
+const clockApi = load('src/domain/services/time.ts', () => { throw Error('unexpected import'); });
+const shiftScheduleApi = load('src/domain/services/shiftSchedule.ts', name => {
+  if (name === './time') return clockApi;
+  throw Error('unexpected import '+name);
+});
 const windowApi = load('src/domain/services/weekWindow.ts', name => {
+  if (name === './shiftSchedule') return shiftScheduleApi;
   if (name === '../defaults') return defaults;
   if (name === './calendarDate') return calendar;
   throw Error('unexpected import '+name);
@@ -331,6 +337,7 @@ rows.clear();
 const liveWeek=windowApi.mondayKey(new Date());
 store.write(currentPlanKey,{...planRecord(liveWeek),workScheduleSignature:planning.RESTORED_PLAN_REVIEW_SIGNATURE});
 const liveBrain=load('src/brain/weeklyPlanPersistence.ts',name=>{
+ if(name.endsWith('/shiftSchedule'))return shiftScheduleApi;
  if(name.endsWith('/planningRestoreValidation'))return planning;
  if(name.endsWith('/SQLiteStateStore'))return {sqliteStateStore:store};
  if(name==='./energyHistory'||name.endsWith('/state/persistence')||name.endsWith('/habits/persistence')||name==='./weeklyPlanner')return {};

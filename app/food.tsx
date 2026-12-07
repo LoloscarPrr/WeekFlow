@@ -27,7 +27,7 @@ import {
 } from '@/src/food/recommendations';
 import { RECIPES, type FoodRecipe } from '@/src/food/recipes';
 import { contextCopy, contextTitle, type FoodContext } from '@/src/food/suggestions';
-import { shiftContextForDate } from '@/src/domain/services/shiftSchedule';
+import { hasKnownWorkRoster, shiftContextForDate } from '@/src/domain/services/shiftSchedule';
 import {
   loadDayState,
   loadFoodDay,
@@ -86,6 +86,7 @@ export default function FoodScreen() {
 
   const shiftWindow = useMemo(() => shiftContextForDate(weekState, clockNow), [clockNow, weekState]);
   const todayShift = shiftWindow.shift;
+  const rosterPending = todayShift.type === 'off' && !hasKnownWorkRoster(weekState);
   const context = useMemo<FoodContext>(() => {
     if (!shiftWindow.startAt || !shiftWindow.endAt) return 'free';
     const start = new Date(shiftWindow.startAt).getTime();
@@ -235,11 +236,11 @@ export default function FoodScreen() {
 
           <View style={styles.contextCard}>
             <Text style={styles.contextEyebrow}>AHORA</Text>
-            <Text style={styles.contextTitle}>{contextTitle(context)}</Text>
-            <Text style={styles.contextCopy}>{contextCopy(context)}</Text>
+            <Text style={styles.contextTitle}>{rosterPending ? 'Horario pendiente' : contextTitle(context)}</Text>
+            <Text style={styles.contextCopy}>{rosterPending ? 'Puedes elegir recetas según tu despensa y preferencias. Configura tus turnos para adaptar las sugerencias al horario.' : contextCopy(context)}</Text>
             {todayShift.type !== 'off'
               ? <Text style={styles.shiftText}>Turno · {todayShift.start}–{todayShift.end}</Text>
-              : <Text style={styles.shiftText}>Día libre</Text>}
+              : <Text style={styles.shiftText}>{rosterPending ? 'Sin horario confirmado' : 'Día libre'}</Text>}
           </View>
 
           <View style={styles.sectionHead}>

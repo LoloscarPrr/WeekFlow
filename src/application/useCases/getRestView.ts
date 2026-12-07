@@ -7,6 +7,7 @@ import {
   restWindowForShift,
 } from '../../domain/services/restPlanning';
 import {
+  hasKnownWorkRoster,
   isNightShift,
   nextWorkingShift,
   datedShiftContext,
@@ -122,6 +123,10 @@ export function getRestView(
   let contextTitle = 'Sin turno activo según tu horario';
   let contextCopy = 'No hay un turno activo en el horario consultado. Si registras otro turno, podremos estimar cuándo prepararte para descansar.';
   let contextMeta = 'Horarios de descanso orientativos.';
+  if (!hasKnownWorkRoster(weekState)) {
+    contextTitle = 'Horario pendiente';
+    contextCopy = 'Todavía no conocemos tus turnos de esta semana. Configúralos en Semana para adaptar tus recomendaciones de descanso.';
+  }
 
   if (activeNight && activeRecovery && activeEnd) {
     heroTitle = 'Después de la noche, recuperar va primero.';

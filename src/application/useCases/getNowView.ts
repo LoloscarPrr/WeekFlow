@@ -11,7 +11,7 @@ import type { Shift, WeekSchedule } from '@/src/domain/entities/Shift';
 import { longLocalDateLabel, shortLocalDateLabel } from '@/src/domain/services/calendarDate';
 import { importantMomentsForDate } from '@/src/domain/services/importantMoments';
 import { IMPORTANT_MOMENT_ICON, timelineAfterFeaturedMoment, uniqueDatedNowMoments } from '@/src/domain/services/nowTimeline';
-import { localDateKey, shiftContextForDate, type ShiftContext } from '@/src/domain/services/shiftSchedule';
+import { hasKnownWorkRoster, localDateKey, shiftContextForDate, type ShiftContext } from '@/src/domain/services/shiftSchedule';
 
 export type DayPhase = 'off' | 'before' | 'commuting' | 'working' | 'after';
 
@@ -41,6 +41,7 @@ export type NowView = {
   upcomingMoments: BrainMoment[];
   timelineMoments: BrainMoment[];
   jornadaLabel: string;
+  rosterPending: boolean;
   live: NowLiveCard;
 };
 
@@ -242,6 +243,7 @@ export function getNowView({ dayState, weekState, previousWeekState, moveDoneTod
     ? extendedContext
     : regularContext;
   const todayShift = shiftContext.shift;
+  const rosterPending = todayShift.type === 'off' && !hasKnownWorkRoster(weekState);
   const snapshot: BrainSnapshot = {
     ...dayState.settings,
     shift: todayShift,
@@ -345,7 +347,7 @@ export function getNowView({ dayState, weekState, previousWeekState, moveDoneTod
     && /ejerc|entren|gimnas|actividad f[ií]sica/i.test(item.title));
 
   const candidates = [
-    ...datedPlanMoments(plan.moments, shiftContext.startAt, now),
+    ...(rosterPending ? [] : datedPlanMoments(plan.moments, shiftContext.startAt, now)),
     ...extraRealityMoments,
     ...datedImportantMoments,
     ...confirmedForNow,
@@ -372,10 +374,10 @@ export function getNowView({ dayState, weekState, previousWeekState, moveDoneTod
     .slice(0, 12);
 
   const jornadaLabel = snapshot.shift.type === 'off'
-    ? 'Libre'
+    ? (rosterPending ? 'Sin horario confirmado' : 'Libre')
     : `${snapshot.shift.start}–${snapshot.shift.end}`;
 
-  const timelineMoments = timelineAfterFeaturedMoment(upcomingMoments, phase, hasActualExit);
+  const timelineMoments = rosterPending ? upcomingMoments : timelineAfterFeaturedMoment(upcomingMoments, phase, hasActualExit);
 
   return {
     shiftContext,
@@ -391,7 +393,13 @@ export function getNowView({ dayState, weekState, previousWeekState, moveDoneTod
     upcomingMoments,
     timelineMoments,
     jornadaLabel,
-    live: liveCard(
+    rosterPending,
+    live: rosterPending ? {
+      title: 'Horario pendiente',
+      blue: 'Semana · Sin horario confirmado',
+      copy: 'Configura tus turnos o confirma una semana libre en Semana. Tus eventos registrados siguen visibles.',
+      icon: '📅',
+    } : liveCard(
       dayState,
       todayShift,
       plan,
