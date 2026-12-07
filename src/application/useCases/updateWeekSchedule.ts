@@ -97,9 +97,8 @@ export function upsertImportantMoment(
   };
   if (!validMoment(normalized)) return week;
 
-  const reopened = reopenManualWeek(week);
   return {
-    ...reopened,
+    ...week,
     importantMoments: sortMoments([
       ...week.importantMoments.filter((item) => item.id !== normalized.id),
       normalized,
@@ -108,9 +107,8 @@ export function upsertImportantMoment(
 }
 
 export function removeImportantMoment(week: WeekSchedule, id: string): WeekSchedule {
-  const reopened = reopenManualWeek(week);
   return {
-    ...reopened,
+    ...week,
     importantMoments: week.importantMoments.filter((item) => item.id !== id),
   };
 }
