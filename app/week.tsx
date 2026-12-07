@@ -51,7 +51,7 @@ export default function WeekScreen() {
     applyPickedTime,
     closeTimePicker,
   } = useWeekController();
-  const rosterPending = !hasKnownWorkRoster(week) || rosterPending;
+  const rosterPending = !hasKnownWorkRoster(week) || (selectedWeek === 1 && !nextPrepared);
   const canCopy = hasKnownWorkRoster(currentWeek);
 
   return (
