@@ -2,7 +2,8 @@ import { assessExitReplanImpact } from '../src/brain/exitImpact';
 import { buildBrainPlan } from '../src/brain/engine';
 import { describeExitImpact } from '../src/assistant/exitExplanation';
 import { correctActualExitTime, registerActualExit } from '../src/application/useCases/registerActualExit';
-import { defaultDayState } from '../src/domain/defaults';
+import { recordedExitForShift, validActualExitInstant, datedShiftContext } from '../src/domain/services/shiftSchedule';
+import { defaultWeekState, defaultDayState } from '../src/domain/defaults';
 import type { BrainSnapshot } from '../src/domain/entities/Planning';
 
 function eq<T>(actual: T, expected: T, label: string) {
@@ -91,3 +92,15 @@ ok(describeExitImpact('07:00', overnight, true).includes('Rest se protege'), 'ex
 eq(assessExitReplanImpact(day, plan, '23:00').deltaMinutes, 60, 'fallback sin fecha no rompe consumidores previos');
 
 console.log('Explainable dated departure regression tests passed.');
+
+const roster = {...defaultWeekState, shifts:defaultWeekState.shifts.map(shift=>shift.day===1 ? {...shift,...day.shift} : shift)};
+const context = datedShiftContext(roster,scheduled);
+eq(recordedExitForShift(record.state,context,lateAt)?.getTime(),lateAt.getTime(),'recorded late exit matches exact shift');
+eq(recordedExitForShift(record.state,context,new Date(2026,9,20,23,59)),null,'future exit ignored');
+eq(recordedExitForShift({...record.state,actualExitShiftKey:'another'},context,lateAt),null,'different shift ignored');
+eq(recordedExitForShift({...record.state,actualExit:'00:31'},context,lateAt),null,'inconsistent clock ignored');
+eq(recordedExitForShift({...record.state,actualExitAt:'not-a-date'},context,lateAt),null,'invalid timestamp ignored');
+eq(validActualExitInstant(context,new Date(2026,9,20,12,59),lateAt),false,'before entrance rejected');
+eq(validActualExitInstant(context,new Date(2026,9,20,15),lateAt),true,'early exit accepted');
+eq(validActualExitInstant(context,lateAt,new Date(2026,9,20,23,59)),false,'future correction rejected');
+eq(plan.moments.find(item=>item.type==='recovery')?.flexible,false,'physical recovery is protected while flexible actions wait');
