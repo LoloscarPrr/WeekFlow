@@ -102,14 +102,11 @@ export default function NowScreen() {
                 {exitImpact.flexibleCount} {exitImpact.flexibleCount === 1 ? 'bloque flexible espera' : 'bloques flexibles esperan'} tu confirmación.
               </Text>
               <View style={styles.exitReviewActions}>
-                <Pressable style={styles.exitSecondary} onPress={openExitEditor}>
+                <Pressable accessibilityRole="button" style={styles.exitSecondary} onPress={openExitEditor}>
                   <Text style={styles.exitSecondaryText}>Corregir hora</Text>
                 </Pressable>
                 <Pressable style={styles.exitPrimary} onPress={confirmExitReplan}>
                   <Text style={styles.exitPrimaryText}>Aplicar reajuste</Text>
-                </Pressable>
-                <Pressable accessibilityRole="button" onPress={openExitEditor} style={styles.correctButton}>
-                  <Text style={styles.correctButtonText}>Corregir hora</Text>
                 </Pressable>
               </View>
             </View>
@@ -117,7 +114,7 @@ export default function NowScreen() {
             <View style={styles.confirmation}>
               <Text style={styles.confirmationText}>Salida real registrada · {dayState.actualExit}</Text>
               <Text style={styles.confirmationMuted}>Tu planificación de regreso y recuperación se calcula desde la hora registrada.</Text>
-              <Pressable onPress={openExitEditor} style={styles.correctButton}>
+              <Pressable accessibilityRole="button" onPress={openExitEditor} style={styles.correctButton}>
                 <Text style={styles.correctButtonText}>Corregir hora</Text>
               </Pressable>
             </View>
