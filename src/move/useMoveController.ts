@@ -3,14 +3,14 @@ import { useFocusEffect } from 'expo-router';
 import { Alert } from 'react-native';
 import { availableConfirmedMoveSlots, matchesPreparedMoveSlot } from '@/src/move/confirmedPlanSelection';
 import {
-  clearActiveMoveSession,
+  finishMoveCheckpoint,
   loadActiveMoveSession,
   loadDayState,
   loadMoveHistory,
   loadMovePreferences,
   loadWeekState,
   localDateKey,
-  saveActiveMoveSession,
+  saveMoveCheckpoint,
   saveMovePreferences,
   saveMoveSession,
   shiftForDate,
@@ -37,13 +37,11 @@ import { nextMoveClockDelayMs } from '@/src/move/clock';
 import { loadConfirmedWeeklyPlan } from '@/src/brain/weeklyPlanPersistence';
 import type { WeeklyMoveSlot } from '@/src/brain/weeklyPlanner';
 import {
-  clearMoveRuntime,
   createMoveRuntime,
   loadMoveRuntime,
   loadMoveFeedbackNote,
   phaseElapsedMs,
   saveMoveFeedbackNote,
-  saveMoveRuntime,
   type MoveRuntime,
 } from '@/src/move/runtime';
 
@@ -101,7 +99,7 @@ export function useMoveController() {
   const [preferences, setPreferences] = useState<MovePreferences>(initialPreferences);
   const [duration, setDuration] = useState<number>(initialActive?.plannedMinutes ?? initialRecommended);
   const [activeSession, setActiveSession] = useState<ActiveMoveSession | null>(initialActive);
-  const [runtime, setRuntime] = useState<MoveRuntime | null>(() => loadMoveRuntime(initialActive?.id));
+  const [runtime, setRuntime] = useState<MoveRuntime | null>(() => initialActive ? loadMoveRuntime(initialActive.id) : null);
   const [finished, setFinished] = useState(() => !initialActive && feedbackPendingFor(initialRecord));
   // Only a newly completed, real session can trigger completion motion.
   // Restoring an unanswered feedback request from SQLite never replays it.
@@ -199,16 +197,14 @@ export function useMoveController() {
     setActiveSession(active);
     setCelebratingSessionId(null);
     if (active) setPreparedWeekly(null);
-    setRuntime(loadMoveRuntime(active?.id));
+    setRuntime(active ? loadMoveRuntime(active.id) : null);
     if (active) {
       setDuration(active.plannedMinutes);
       setFinished(false);
     } else {
       setDuration((previous) => Math.max(30, previous));
-      if (feedbackPendingFor(record)) {
-        setFinished(true);
-        setFeedback(null);
-      }
+      setFinished(feedbackPendingFor(record));
+      setFeedback(record?.feedback ?? null);
     }
     setClockMs(Date.now());
   }, []);
@@ -219,8 +215,8 @@ export function useMoveController() {
     if (!activeSession) { if (runtime) setRuntime(null); return; }
     if (runtime?.sessionId === activeSession.id) return;
     const next = createMoveRuntime(activeSession.id, routine.id);
-    saveMoveRuntime(next);
-    setRuntime(next);
+    if (activeSession.paused) next.phasePausedAt = next.phaseStartedAt;
+    if (persistCheckpoint(activeSession, next)) setRuntime(next);
   }, [activeSession, routine.id, runtime]);
 
   useEffect(() => {
@@ -364,6 +360,17 @@ export function useMoveController() {
     changeDuration(recommended);
   }
 
+  function persistCheckpoint(session: ActiveMoveSession, nextRuntime: MoveRuntime, starting = false) {
+    try {
+      if (saveMoveCheckpoint(session, nextRuntime, starting)) return true;
+      refreshMove();
+      return false;
+    } catch {
+      Alert.alert('No se pudo guardar el entrenamiento', 'Se conserva el último estado guardado. Intenta nuevamente.');
+      return false;
+    }
+  }
+
   function startSession() {
     if (activeSession || loadActiveMoveSession()) return;
     if (preparedWeekly) {
@@ -396,8 +403,7 @@ export function useMoveController() {
       scheduledMoveId: preparedWeekly?.id, 
     };
     const nextRuntime = createMoveRuntime(id, selectedRoutine.id, new Date(nowMs));
-    saveActiveMoveSession(next);
-    saveMoveRuntime(nextRuntime);
+    if (!persistCheckpoint(next, nextRuntime, true)) return;
     setActiveSession(next);
     setPreparedWeekly(null);
     setRuntime(nextRuntime);
@@ -439,9 +445,12 @@ export function useMoveController() {
       targetMuscles: activeSession.targetMuscles,
       scheduledMoveId: activeSession.scheduledMoveId,
     };
-    saveMoveSession(record);
-    clearActiveMoveSession();
-    clearMoveRuntime();
+    try {
+      if (!finishMoveCheckpoint(record)) { refreshMove(); return; }
+    } catch {
+      Alert.alert('No se pudo guardar la sesión', 'Tu entrenamiento sigue activo. Intenta finalizarlo nuevamente.');
+      return;
+    }
     setLastRecord(record);
     setActiveSession(null);
     setRuntime(null);
@@ -460,8 +469,7 @@ export function useMoveController() {
     const nowMs = Date.now();
     const nextSession = { ...activeSession, step: currentStepIndex + 1 };
     const nextRuntime = resetPhase(runtime, 'exercise', nowMs);
-    saveActiveMoveSession(nextSession);
-    saveMoveRuntime(nextRuntime);
+    if (!persistCheckpoint(nextSession, nextRuntime)) return;
     setActiveSession(nextSession);
     setRuntime(nextRuntime);
     setClockMs(nowMs);
@@ -473,7 +481,7 @@ export function useMoveController() {
     if (stepDefinition.restAfterSec > 0) {
       const nowMs = Date.now();
       const nextRuntime = resetPhase(runtime, 'rest', nowMs);
-      saveMoveRuntime(nextRuntime);
+      if (!persistCheckpoint(activeSession, nextRuntime)) return;
       setRuntime(nextRuntime);
       setClockMs(nowMs);
       return;
@@ -502,8 +510,7 @@ export function useMoveController() {
       nextSession = { ...activeSession, paused: true, pausedAt: stamp };
       nextRuntime = { ...runtime, phasePausedAt: stamp };
     }
-    saveActiveMoveSession(nextSession);
-    saveMoveRuntime(nextRuntime);
+    if (!persistCheckpoint(nextSession, nextRuntime)) return;
     setActiveSession(nextSession);
     setRuntime(nextRuntime);
     setClockMs(nowMs);
@@ -527,7 +534,7 @@ export function useMoveController() {
       exerciseOverrides[String(currentStepIndex)] = alternative.id;
     }
     const nextRuntime = resetPhase({ ...runtime, exerciseOverrides }, 'exercise', nowMs);
-    saveMoveRuntime(nextRuntime);
+    if (!persistCheckpoint(activeSession, nextRuntime)) return false;
     setRuntime(nextRuntime);
     setClockMs(nowMs);
     return true;
