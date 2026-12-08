@@ -16,6 +16,7 @@ import {
   defaultUserProfile,
   defaultWeekState,
 } from '@/src/domain/defaults';
+import type { MoveRuntime } from '@/src/move/runtime';
 import type { MoveMuscleGroup } from '@/src/move/muscles';
 import { sanitizeTargetMuscles } from '@/src/move/muscles';
 import type { DaySettings as DomainDaySettings, DayState } from '@/src/domain/entities/DailyState';
@@ -59,6 +60,7 @@ import {
 
 const MOVE_HISTORY_KEY = 'move-history';
 const MOVE_ACTIVE_KEY = 'move-active-session';
+const MOVE_RUNTIME_KEY = 'move-runtime-v1';
 const MOVE_PREFERENCES_KEY = 'move-preferences';
 const FOOD_HISTORY_KEY = 'food-history';
 const FOOD_PANTRY_KEY = 'food-pantry';
@@ -216,6 +218,32 @@ export function loadActiveMoveSession(): ActiveMoveSession | null {
 
 export function saveActiveMoveSession(session: ActiveMoveSession) {
   sqliteStateStore.write(MOVE_ACTIVE_KEY, session);
+}
+
+/** Persist the active session and its phase together, never a mixed checkpoint. */
+export function saveMoveCheckpoint(session: ActiveMoveSession, runtime: MoveRuntime, starting = false): boolean {
+  if (runtime.sessionId !== session.id) return false;
+  const current = loadActiveMoveSession();
+  if (starting ? Boolean(current) : current?.id !== session.id) return false;
+  if (loadMoveHistory().some(record => record.id === session.id)) return false;
+  sqliteStateStore.writeBatch([
+    { key: MOVE_ACTIVE_KEY, value: session },
+    { key: MOVE_RUNTIME_KEY, value: runtime },
+  ]);
+  return true;
+}
+
+/** Finalization must either record the workout and clear both checkpoints or do neither. */
+export function finishMoveCheckpoint(record: MoveSessionRecord): boolean {
+  if (loadActiveMoveSession()?.id !== record.id) return false;
+  const history = loadMoveHistory();
+  if (history.some(item => item.id === record.id)) return false;
+  sqliteStateStore.writeBatch([
+    { key: MOVE_HISTORY_KEY, value: [record, ...history].slice(0, 30) },
+    { key: MOVE_ACTIVE_KEY, value: null },
+    { key: MOVE_RUNTIME_KEY, value: null },
+  ]);
+  return true;
 }
 
 export function clearActiveMoveSession() {
