@@ -87,7 +87,7 @@ ok(nowView.includes('actualExitAt: dayState.actualExitAt ? new Date(dayState.act
 ok(nowView.includes('scheduledEndAt: shiftContext.endAt ? new Date(shiftContext.endAt)'), 'Ahora usa fin fechado de turno');
 ok(exitImpact.includes('actualAt.getTime() - scheduledEndAt.getTime()'), 'delta cruza medianoche con fecha y no solo HH:MM');
 ok(registerExit.includes('shiftEndAt ? new Date(shiftEndAt) : undefined'), 'caso de uso usa fin fechado cuando está disponible');
-ok(nowController.includes('shiftEndAt: view.shiftContext.endAt'), 'Ya salí y corregir salida comparten fecha real');
+ok((nowController.match(/shiftEndAt: latest\.shiftContext\.endAt/g) || []).length === 2 && nowController.includes('readLatestExitContext()'), 'Ya salí y corregir salida comparten fecha real recién leída');
 ok(actions.includes('shiftEndAt: context.shiftEndAt'), 'Brain Action pasa fecha a caso de uso canónico');
 ok(exitExplanation.includes('Llegada estimada') && exitExplanation.includes('compromisos fijos'), 'explicación nunca promete mover lo fijo ni llegada exacta');
 ok(!exitExplanation.includes('saveDayState') && !exitExplanation.includes('sqlite'), 'helper de explicación solo lectura');
