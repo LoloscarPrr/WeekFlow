@@ -117,7 +117,7 @@ export default function NowScreen() {
             <View style={styles.confirmation}>
               <Text style={styles.confirmationText}>Salida real registrada · {dayState.actualExit}</Text>
               <Text style={styles.confirmationMuted}>Tu planificación de regreso y recuperación se calcula desde la hora registrada.</Text>
-              <Pressable onPress={() => setExitEditorOpen(true)} style={styles.correctButton}>
+              <Pressable onPress={openExitEditor} style={styles.correctButton}>
                 <Text style={styles.correctButtonText}>Corregir hora</Text>
               </Pressable>
             </View>
