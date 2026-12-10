@@ -40,6 +40,18 @@ export default function MoveScreen() {
       </View>
     </SafeAreaView>
   );
+  if (move.activeSession && !move.foregroundReady) return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={styles.content}>
+        <Brand />
+        <Text accessibilityRole="header" style={styles.title}>Recuperar sesión</Text>
+        <Text style={styles.recommendCopy}>El temporizador permanece detenido mientras se verifica el estado guardado.</Text>
+        <Pressable accessibilityRole="button" style={styles.recommendUseButton} onPress={move.activateMove}>
+          <Text style={styles.recommendUseText}>Reintentar recuperación</Text>
+        </Pressable>
+      </View>
+    </SafeAreaView>
+  );
   if (move.activeSession && move.runtime) return <MovePlayer move={move} />;
   return <MoveHome move={move} />;
 }
