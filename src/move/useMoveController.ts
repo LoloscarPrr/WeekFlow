@@ -42,6 +42,7 @@ import {
   loadMoveRuntime,
   loadMoveFeedbackNote,
   phaseElapsedMs,
+  validMoveRoutineSnapshot,
   saveMoveFeedbackNote,
   type MoveRuntime,
 } from '@/src/move/runtime';
@@ -392,6 +393,10 @@ export function useMoveController() {
     const id = `${nowMs}`;
     const plannedMinutes = Math.max(30, duration);
     const selectedRoutine = routineForDuration(plannedMinutes, effectivePreferences, adaptiveIntensity, progressionContext);
+    if (!validMoveRoutineSnapshot(selectedRoutine, selectedRoutine.id)) {
+      Alert.alert('No se pudo preparar la sesión', 'Revisa tus preferencias antes de iniciar otro entrenamiento.');
+      return;
+    }
     const next: ActiveMoveSession = {
       id,
       startedAt: new Date(nowMs).toISOString(),
