@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { availableConfirmedMoveSlots, matchesPreparedMoveSlot } from '@/src/move/confirmedPlanSelection';
 import {
   discardMoveCheckpoint,
@@ -42,6 +42,7 @@ import {
   loadMoveRuntime,
   loadMoveFeedbackNote,
   phaseElapsedMs,
+  pauseMoveForInterruption,
   validMoveRoutineSnapshot,
   saveMoveFeedbackNote,
   type MoveRuntime,
@@ -81,7 +82,7 @@ export function moveRecordDuration(record: MoveSessionRecord) {
 }
 
 function resetPhase(runtime: MoveRuntime, phase: MoveRuntime['phase'], nowMs: number): MoveRuntime {
-  return { ...runtime, phase, phaseStartedAt: new Date(nowMs).toISOString(), phasePausedAt: null, phasePausedTotalMs: 0 };
+  return { ...runtime, phase, phaseStartedAt: new Date(nowMs).toISOString(), lastCheckpointAt: new Date(nowMs).toISOString(), phasePausedAt: null, phasePausedTotalMs: 0 };
 }
 
 export function useMoveController() {
@@ -112,6 +113,9 @@ export function useMoveController() {
   const [savedFeedbackNote, setSavedFeedbackNote] = useState('');
   const [lastRecord, setLastRecord] = useState<MoveSessionRecord | null>(initialRecord);
   const [clockMs, setClockMs] = useState(Date.now());
+  const [foregroundReady, setForegroundReady] = useState(false);
+  const foregroundRef = useRef(false);
+  const observedTick = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!finished || !lastRecord?.id) return;
     const saved = loadMoveFeedbackNote(lastRecord.id);
@@ -219,21 +223,75 @@ export function useMoveController() {
     setClockMs(Date.now());
   }, []);
 
-  useFocusEffect(useCallback(() => { refreshMove(); }, [refreshMove]));
+  // Canonical reads prevent stale React closures from pausing the wrong step.
+  const pauseStoredSession = useCallback((observedMs?: number) => {
+    const active = loadActiveMoveSession();
+    if (!active) return true;
+    const saved = loadMoveRuntime(active.id);
+    if (!saved?.routineSnapshot) return true; // recovery screen handles legacy data
+    const paused = pauseMoveForInterruption(active, saved, Date.now(), observedMs);
+    if (!paused) return false;
+    return paused.session === active || saveMoveCheckpoint(paused.session, paused.runtime);
+  }, []);
+
+  const activateMove = useCallback(() => {
+    foregroundRef.current = false;
+    setForegroundReady(false);
+    if (AppState.currentState !== 'active') return;
+    try {
+      if (!pauseStoredSession()) throw new Error('Invalid or changed session checkpoint');
+      refreshMove();
+      observedTick.current = undefined;
+      foregroundRef.current = true;
+      setForegroundReady(true);
+    } catch {
+      Alert.alert('No se pudo recuperar el temporizador', 'La sesión no avanzará. Vuelve a intentar recuperar el estado.');
+    }
+  }, [pauseStoredSession, refreshMove]);
+
+  useFocusEffect(useCallback(() => {
+    activateMove();
+    const suspend = () => {
+      const wasReady = foregroundRef.current;
+      foregroundRef.current = false;
+      setForegroundReady(false);
+      if (!wasReady) return;
+      try {
+        if (!pauseStoredSession(observedTick.current)) throw new Error('Could not pause session');
+      } catch (error) {
+        console.warn('Move suspension checkpoint failed', error);
+      }
+      observedTick.current = undefined;
+    };
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        if (!foregroundRef.current) activateMove();
+      } else suspend();
+    });
+    return () => {
+      subscription.remove();
+      suspend();
+    };
+  }, [activateMove, pauseStoredSession]));
 
 
 
   useEffect(() => {
     if (!activeSession || activeSession.paused || !runtime) return;
-    if (recoveryBlocked) return;
+    if (recoveryBlocked || !foregroundReady) return;
     const delayMs = nextMoveClockDelayMs(
       runtime.phaseStartedAt,
       runtime.phasePausedTotalMs,
       Date.now(),
     );
-    const timer = setTimeout(() => setClockMs(Date.now()), delayMs);
+    const timer = setTimeout(() => {
+      if (!foregroundRef.current || AppState.currentState !== 'active') return;
+      const now = Date.now();
+      observedTick.current = now;
+      setClockMs(now);
+    }, delayMs);
     return () => clearTimeout(timer);
-  }, [activeSession, runtime, recoveryBlocked, clockMs]);
+  }, [activeSession, runtime, recoveryBlocked, foregroundReady, clockMs]);
 
   const phaseTotalSeconds = runtime?.phase === 'rest' ? stepDefinition.restAfterSec : stepDefinition.durationSec;
   const phaseElapsedSeconds = runtime ? Math.floor(phaseElapsedMs(runtime, clockMs) / 1000) : 0;
@@ -378,6 +436,7 @@ export function useMoveController() {
 
   function startSession() {
     if (activeSession || loadActiveMoveSession()) return;
+    if (!foregroundRef.current || AppState.currentState !== 'active') return;
     if (preparedWeekly) {
       const currentSlots = readConfirmedMoveSlots();
       setConfirmedMoveSlots(currentSlots);
@@ -422,11 +481,13 @@ export function useMoveController() {
     setFeedbackNote('');
     setNoteSaved(false);
     setExtraOpen(false);
+    observedTick.current = nowMs;
     setClockMs(nowMs);
   }
 
   function finishSession(forceComplete = false) {
     if (!activeSession || recoveryBlocked) return;
+    if (!foregroundRef.current || AppState.currentState !== 'active') return;
     const nowMs = Date.now();
     const actualSeconds = Math.max(0, Math.round(elapsedMs(activeSession, nowMs) / 1000));
     const completedSteps = forceComplete ? routine.steps.length : runtime?.phase === 'rest' ? currentStepIndex + 1 : currentStepIndex;
@@ -469,11 +530,13 @@ export function useMoveController() {
     setFeedback(null);
     setFeedbackNote('');
     setNoteSaved(false);
+    observedTick.current = nowMs;
     setClockMs(nowMs);
   }
 
   function advanceToNextExercise() {
     if (!activeSession || activeSession.paused || !runtime || recoveryBlocked) return;
+    if (!foregroundRef.current || AppState.currentState !== 'active') return;
     if (currentStepIndex >= routine.steps.length - 1) { finishSession(true); return; }
     const nowMs = Date.now();
     const nextSession = { ...activeSession, step: currentStepIndex + 1 };
@@ -481,18 +544,21 @@ export function useMoveController() {
     if (!persistCheckpoint(nextSession, nextRuntime)) return;
     setActiveSession(nextSession);
     setRuntime(nextRuntime);
+    observedTick.current = nowMs;
     setClockMs(nowMs);
   }
 
   function completeCurrentExercise() {
     if (!activeSession || activeSession.paused || !runtime || recoveryBlocked || runtime.phase !== 'exercise') return;
+    if (!foregroundRef.current || AppState.currentState !== 'active') return;
     if (currentStepIndex >= routine.steps.length - 1) { finishSession(true); return; }
     if (stepDefinition.restAfterSec > 0) {
       const nowMs = Date.now();
       const nextRuntime = resetPhase(runtime, 'rest', nowMs);
       if (!persistCheckpoint(activeSession, nextRuntime)) return;
       setRuntime(nextRuntime);
-      setClockMs(nowMs);
+      observedTick.current = nowMs;
+    setClockMs(nowMs);
       return;
     }
     advanceToNextExercise();
@@ -500,12 +566,14 @@ export function useMoveController() {
 
   useEffect(() => {
     if (!activeSession || !runtime || activeSession.paused || recoveryBlocked || phaseRemainingSeconds > 0) return;
+    if (!foregroundReady || !foregroundRef.current || AppState.currentState !== 'active') return;
     if (runtime.phase === 'exercise' && stepDefinition.mode === 'set') return;
     if (runtime.phase === 'rest') advanceToNextExercise(); else completeCurrentExercise();
-  }, [activeSession, currentStepIndex, phaseRemainingSeconds, runtime, recoveryBlocked, stepDefinition.mode, stepDefinition.restAfterSec]);
+  }, [activeSession, currentStepIndex, phaseRemainingSeconds, runtime, recoveryBlocked, foregroundReady, stepDefinition.mode, stepDefinition.restAfterSec]);
 
   function togglePause() {
     if (!activeSession || !runtime || recoveryBlocked) return;
+    if (!foregroundRef.current || AppState.currentState !== 'active') return;
     const nowMs = Date.now();
     let nextSession: ActiveMoveSession;
     let nextRuntime: MoveRuntime;
@@ -513,21 +581,23 @@ export function useMoveController() {
       const pausedAtMs = activeSession.pausedAt ? Date.parse(activeSession.pausedAt) : nowMs;
       const phasePausedAtMs = runtime.phasePausedAt ? Date.parse(runtime.phasePausedAt) : nowMs;
       nextSession = { ...activeSession, paused: false, pausedAt: null, pausedTotalMs: activeSession.pausedTotalMs + Math.max(0, nowMs - pausedAtMs) };
-      nextRuntime = { ...runtime, phasePausedAt: null, phasePausedTotalMs: runtime.phasePausedTotalMs + Math.max(0, nowMs - phasePausedAtMs) };
+      nextRuntime = { ...runtime, lastCheckpointAt: new Date(nowMs).toISOString(), phasePausedAt: null, phasePausedTotalMs: runtime.phasePausedTotalMs + Math.max(0, nowMs - phasePausedAtMs) };
     } else {
       const stamp = new Date(nowMs).toISOString();
       nextSession = { ...activeSession, paused: true, pausedAt: stamp };
-      nextRuntime = { ...runtime, phasePausedAt: stamp };
+      nextRuntime = { ...runtime, lastCheckpointAt: stamp, phasePausedAt: stamp };
     }
     if (!persistCheckpoint(nextSession, nextRuntime)) return;
     setActiveSession(nextSession);
     setRuntime(nextRuntime);
+    observedTick.current = nowMs;
     setClockMs(nowMs);
   }
 
   function switchExercise() {
     if (!runtime || !activeSession || activeSession.paused || recoveryBlocked || runtime.phase !== 'exercise' || stepDefinition.mode === 'amrap') return false;
     const nowMs = Date.now();
+    if (!foregroundRef.current || AppState.currentState !== 'active') return false;
     const alternative = alternateExercise(currentExercise, effectivePreferences, sessionIntensity);
     // A fallback may be the current exercise. Never reset the timer for a no-op.
     if (alternative.id === currentExercise.id || exerciseById(alternative.id, currentExercise).id !== alternative.id) return false;
@@ -545,6 +615,7 @@ export function useMoveController() {
     const nextRuntime = resetPhase({ ...runtime, exerciseOverrides }, 'exercise', nowMs);
     if (!persistCheckpoint(activeSession, nextRuntime)) return false;
     setRuntime(nextRuntime);
+    observedTick.current = nowMs;
     setClockMs(nowMs);
     return true;
   }
@@ -600,6 +671,8 @@ export function useMoveController() {
     activeSession,
     runtime,
     recoveryBlocked,
+    foregroundReady,
+    activateMove,
     discardUnrecoverableSession,
     duration,
     setDuration: changeDuration,
