@@ -122,3 +122,45 @@ assert.match(storeSource, /pendingDatabaseMigrations\(currentVersion\)/);
 assert.match(migrations, /CREATE TABLE IF NOT EXISTS weekflow_state/);
 assert.match(migrations, /currentDatabaseVersion = 1/);
 console.log('Move canonical SQLite runtime persistence tests passed.');
+
+const { routineForDuration } = require('../.test-build/src/move/library.js');
+const { DEFAULT_MOVE_PREFERENCES } = require('../.test-build/src/move/adaptation.js');
+const equipped = {...DEFAULT_MOVE_PREFERENCES, experience:'avanzado',floorAllowed:true,
+  equipment:{...DEFAULT_MOVE_PREFERENCES.equipment,dumbbellsKg:10,kettlebellKg:16,resistanceBand:true}};
+const generatedStyles = new Set();
+for (const minutes of [30,45,60]) {
+  for (const trainingStyle of ['auto','intervalos','series','amrap']) {
+    for (const intensity of ['recuperacion','suave','moderada','alta']) {
+      for (const profile of [DEFAULT_MOVE_PREFERENCES,equipped,{...equipped,focus:'fuerza',goal:'fuerza'},{...equipped,focus:'activar',goal:'condicion'},{...equipped,targetMuscles:['pecho','espalda']}]) {
+        const routine = routineForDuration(minutes,{...profile,trainingStyle},intensity);
+        generatedStyles.add(routine.style);
+        assert.equal(runtime.validMoveRoutineSnapshot(routine,routine.id),true,'generated routine must be recoverable: '+routine.id);
+        const checkpoint = runtime.createMoveRuntime('snapshot',routine.id,start,routine);
+        runtime.saveMoveRuntime(checkpoint);
+        assert.deepEqual(JSON.parse(JSON.stringify(runtime.loadMoveRuntime('snapshot').routineSnapshot)),JSON.parse(JSON.stringify(routine)), 'entire original routine survives round trip');
+        assert.equal(runtime.validMoveRoutineSnapshot(routine,'wrong-id'),false);
+        assert.equal(runtime.validMoveRoutineSnapshot({...routine,steps:[]},routine.id),false);
+        assert.equal(runtime.validMoveRoutineSnapshot({...routine,steps:[{...routine.steps[0],durationSec:-1}]},routine.id),false);
+      }
+    }
+  }
+}
+assert.equal(generatedStyles.size,3,'covers interval, series and AMRAP formats');
+const original = routineForDuration(30,equipped,'alta');
+runtime.saveMoveRuntime(runtime.createMoveRuntime('original',original.id,start,original));
+const changed = routineForDuration(30,{...equipped,focus:'movilidad',trainingStyle:'intervalos'},'suave');
+assert.notEqual(JSON.stringify(original),JSON.stringify(changed));
+assert.deepEqual(JSON.parse(JSON.stringify(runtime.loadMoveRuntime('original').routineSnapshot)),JSON.parse(JSON.stringify(original)));
+values.set(RT,JSON.stringify({...runtime.createMoveRuntime('original',original.id,start),routineSnapshot:{...original,steps:[]}}));
+assert.equal(runtime.loadMoveRuntime('original').routineSnapshot,undefined,'corrupt snapshot cannot be used');
+assert.equal(legacy.routineSnapshot,undefined,'legacy has no verified routine');
+const controllerSource = fs.readFileSync(path.join(__dirname,'../src/move/useMoveController.ts'),'utf8');
+assert.match(controllerSource,/createMoveRuntime\(id, selectedRoutine.id, new Date\(nowMs\), selectedRoutine\)/);
+assert.match(controllerSource,/savedRoutine \?\? routineForDuration/);
+assert.match(controllerSource,/activeSession && !savedRoutine/);
+assert.match(controllerSource,/if \(recoveryBlocked\) return/);
+assert.match(controllerSource,/if \(!activeSession \|\| recoveryBlocked\) return/);
+const moveScreen = fs.readFileSync(path.join(__dirname,'../src/move/MoveScreen.tsx'),'utf8');
+assert.match(moveScreen,/Cerrar sesión sin registrar/);
+assert.ok(moveScreen.indexOf('move.recoveryBlocked') < moveScreen.indexOf('<MovePlayer'));
+console.log('Move frozen routine round-trip and fail-closed recovery tests passed.');
