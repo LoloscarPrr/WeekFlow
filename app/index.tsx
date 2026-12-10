@@ -39,6 +39,7 @@ function deltaLabel(deltaMinutes: number) {
 export default function NowScreen() {
   const {
     dayState,
+    shiftContext,
     refreshNow,
     updateEnergy,
     markActualExit,
@@ -54,7 +55,8 @@ export default function NowScreen() {
     timelineMoments,
     live,
   } = useNowController();
-  const [exitEditorOpen, setExitEditorOpen] = useState(false);
+  const [exitEditor, setExitEditor] = useState<{ key: string; at: string | null; end: string | null; time: string } | null>(null);
+  const openExitEditor = () => setExitEditor({ key: shiftContext.key, at: dayState.actualExitAt, end: shiftContext.endAt, time: dayState.actualExit ?? '' });
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -100,7 +102,7 @@ export default function NowScreen() {
                 {exitImpact.flexibleCount} {exitImpact.flexibleCount === 1 ? 'bloque flexible espera' : 'bloques flexibles esperan'} tu confirmación.
               </Text>
               <View style={styles.exitReviewActions}>
-                <Pressable style={styles.exitSecondary} onPress={() => setExitEditorOpen(true)}>
+                <Pressable accessibilityRole="button" style={styles.exitSecondary} onPress={openExitEditor}>
                   <Text style={styles.exitSecondaryText}>Corregir hora</Text>
                 </Pressable>
                 <Pressable style={styles.exitPrimary} onPress={confirmExitReplan}>
@@ -112,7 +114,7 @@ export default function NowScreen() {
             <View style={styles.confirmation}>
               <Text style={styles.confirmationText}>Salida real registrada · {dayState.actualExit}</Text>
               <Text style={styles.confirmationMuted}>Tu planificación de regreso y recuperación se calcula desde la hora registrada.</Text>
-              <Pressable onPress={() => setExitEditorOpen(true)} style={styles.correctButton}>
+              <Pressable accessibilityRole="button" onPress={openExitEditor} style={styles.correctButton}>
                 <Text style={styles.correctButtonText}>Corregir hora</Text>
               </Pressable>
             </View>
@@ -185,15 +187,14 @@ export default function NowScreen() {
         </View>
       </RefreshableScrollView>
       <TimeEditModal
-        visible={exitEditorOpen}
+        visible={Boolean(exitEditor)}
         title="¿A qué hora saliste realmente?"
         description="Cambiaré la hora de salida y volveré a calcular el regreso, la recuperación y solo los bloques flexibles que dependan de ella."
-        initialTime={dayState.actualExit ?? ''}
+        initialTime={exitEditor?.time ?? ''}
         saveLabel="Guardar salida"
-        onCancel={() => setExitEditorOpen(false)}
+        onCancel={() => setExitEditor(null)}
         onSave={(time) => {
-          correctActualExitTime(time);
-          setExitEditorOpen(false);
+          if (exitEditor && correctActualExitTime(time, exitEditor.key, exitEditor.at, exitEditor.end)) setExitEditor(null);
         }}
       />
     </SafeAreaView>

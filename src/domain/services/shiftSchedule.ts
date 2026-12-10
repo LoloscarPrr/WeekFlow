@@ -1,3 +1,4 @@
+import type { DayState } from '../entities/DailyState';
 import type { Shift, ShiftType, WeekSchedule, WeekShift } from '../entities/Shift';
 import { toMinutes } from './time';
 
@@ -26,6 +27,23 @@ export function hasKnownWorkRoster(week: WeekSchedule): boolean {
   if (week.organizedAt && Number.isFinite(Date.parse(week.organizedAt))) return true;
   const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
   return week.shifts.some(shift => shift.type !== 'off' && clock.test(shift.start) && clock.test(shift.end) && shift.start !== shift.end);
+}
+
+/** The recorded instant must belong to this exact shift and must have occurred. */
+export function validActualExitInstant(context: ShiftContext, exit: Date, now: Date): boolean {
+  if (context.shift.type === 'off' || !context.startAt || !context.endAt) return false;
+  const start = Date.parse(context.startAt);
+  const end = Date.parse(context.endAt);
+  return Number.isFinite(start) && Number.isFinite(end) && end > start
+    && Number.isFinite(exit.getTime()) && exit.getTime() >= start && exit <= now;
+}
+
+export function recordedExitForShift(state: DayState, context: ShiftContext, now: Date): Date | null {
+  if (!state.actualExit || !state.actualExitAt || state.actualExitShiftKey !== context.key) return null;
+  const exit = new Date(state.actualExitAt);
+  if (!validActualExitInstant(context, exit, now)) return null;
+  const clock = String(exit.getHours()).padStart(2, '0') + ':' + String(exit.getMinutes()).padStart(2, '0');
+  return clock === state.actualExit ? exit : null;
 }
 
 export function localDateKey(date = new Date()) {
@@ -121,7 +139,9 @@ export function shiftContextForDate(week: WeekSchedule, date = new Date(), postS
   const previousDate = new Date(date);
   previousDate.setDate(previousDate.getDate() - 1);
   // On Monday the previous Sunday can belong to a different dated roster.
-  const previous = shiftWindowForDate(date.getDay() === 1 && previousWeek ? previousWeek : week, previousDate);
+  const previous = date.getDay() === 1 && previousWeek === null
+    ? { startAt: null, endAt: null, day: 6, shift: { start: '', end: '', type: 'off' as const } }
+    : shiftWindowForDate(date.getDay() === 1 && previousWeek ? previousWeek : week, previousDate);
   const previousCarryEnd = previous.endAt
     ? new Date(previous.endAt.getTime() + Math.max(0, postShiftCarryMin) * 60_000)
     : null;

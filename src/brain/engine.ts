@@ -61,7 +61,7 @@ function buildWorkDay(snapshot: BrainSnapshot): BrainPlan {
     moment(pre.leave, '🚇', 'Salir hacia el trabajo', `${snapshot.commuteOutMin} min de traslado + ${snapshot.bufferMin} min de margen.`, 'commute-out', false),
     moment(snapshot.shift.start, '💼', 'Jornada de trabajo', `${snapshot.shift.start}–${snapshot.shift.end}`, 'work', false),
     moment(snapshot.shift.end, '🚇', 'Regreso a casa', `${snapshot.commuteBackMin} min estimados de regreso.`, 'commute-back', false),
-    moment(recovery, '🧠', 'Descompresión', 'Bajar revoluciones después de llegar.', 'recovery'),
+    moment(recovery, '🧠', 'Descompresión', 'Bajar revoluciones después de llegar.', 'recovery', false),
   ];
   if (snapshot.energy !== 'agotado') moments.push(moment(addMinutes(recovery, 45), '🍽️', 'Comer / recuperar', 'Bloque simple después de la jornada.', 'food'));
   return {
@@ -85,7 +85,7 @@ function buildNightShift(snapshot: BrainSnapshot): BrainPlan {
     moment(pre.leave, '🚇', 'Salir hacia el trabajo', `${snapshot.commuteOutMin} min de traslado + ${snapshot.bufferMin} min de margen.`, 'commute-out', false),
     moment(snapshot.shift.start, '💼', 'Jornada de trabajo', `${snapshot.shift.start}–${snapshot.shift.end}`, 'work', false),
     moment(snapshot.shift.end, '🚇', 'Regreso a casa', `${snapshot.commuteBackMin} min estimados de regreso.`, 'commute-back', false),
-    moment(recovery, '🧠', 'Bajar revoluciones', 'Después de la noche, Rest gana prioridad.', 'recovery'),
+    moment(recovery, '🧠', 'Bajar revoluciones', 'Después de la noche, Rest gana prioridad.', 'recovery', false),
     moment(sleep, '😴', 'Dormir / recuperar', 'Protegemos recuperación antes de añadir extras.', 'rest', false),
   ];
   return {

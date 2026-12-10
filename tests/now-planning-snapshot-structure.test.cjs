@@ -36,8 +36,16 @@ const loader = view.slice(view.indexOf('export function loadNowPlanningState('),
 for (const readMethod of ['confirmedWeek: loadConfirmedWeeklyPlan()', 'habits: loadHabitsState()', 'moveHistory: loadMoveHistory()']) {
   assert.ok(loader.includes(readMethod), 'canonical loader must use '+readMethod);
 }
-for (const marker of ['const regularContext = shiftContextForDate(', 'const phase = phaseForShift(', 'const workProgress = phase ===', 'const confirmedForNow = confirmedMomentsForNow(', 'at.getTime() >= now.getTime()', 'const inPostNightRecovery = Boolean(']) {
+for (const marker of ['const regularContext = shiftContextForDate(', "const phase = hasActualExit ? 'after' : phaseForShift(", 'const workProgress = phase ===', 'const confirmedForNow = confirmedMomentsForNow(', 'at.getTime() >= now.getTime()', 'const inPostNightRecovery = Boolean(']) {
   assert.ok(getBody.includes(marker), 'time/overnight re-evaluation retained: '+marker);
 }
 assert.ok(moments.includes('if (localHabitDateKey(monday) !== plan.weekStart) return []'), 'expired weekly plans remain hidden by time');
 console.log('Now planning snapshot, no-SQLite clock tick and overnight structure checks passed.');
+
+assert.doesNotMatch(controller,/saveDayState\(dayState\)/,'refresh does not persist a read-only snapshot');
+assert.ok(controller.includes('validActualExitInstant(latest.shiftContext, result.recordedAt, now)'), 'reject invalid corrected exit');
+assert.ok(controller.includes('state.actualExitAt !== expectedAt') && controller.includes('latest.shiftContext.endAt !== expectedEnd'), 'stale editor cannot overwrite a newer departure or changed shift');
+assert.ok(view.includes('recordedExitForShift(dayState, shiftContext, now)'), 'Now checks actual recorded instant');
+assert.ok(view.includes('const endAt = recordedExit ??'), 'arrival uses actual exit instead of planned end');
+assert.ok(read('src/application/useCases/getRestView.ts').includes('recordedExitForShift(dayState, candidate, now)'), 'Rest shares the same exit validation');
+assert.ok(read('app/index.tsx').includes('correctActualExitTime(time, exitEditor.key, exitEditor.at, exitEditor.end)'), 'editor carries original shift identity');

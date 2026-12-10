@@ -12,7 +12,7 @@ import {
   nextWorkingShift,
   datedShiftContext,
   localDateKey,
-  type ShiftContext,
+  recordedExitForShift,
 } from '../../domain/services/shiftSchedule';
 
 export type RestTimelineRow = {
@@ -72,20 +72,14 @@ export function getRestView(
     datedShiftContext(weekState, now),
   ].filter(candidate => candidate.startAt && candidate.endAt && candidate.shift.type !== 'off');
 
-  function recordedExit(candidate: ShiftContext): Date | null {
-    if (!dayState.actualExit || !dayState.actualExitAt || dayState.actualExitShiftKey !== candidate.key || !candidate.startAt) return null;
-    const exit = new Date(dayState.actualExitAt);
-    return Number.isFinite(exit.getTime()) && exit >= new Date(candidate.startAt) && exit <= now
-      && formatHm(exit) === dayState.actualExit ? exit : null;
-  }
   const active = candidates.find(candidate => candidate.startAt && candidate.endAt
-    && now >= new Date(candidate.startAt) && now < new Date(candidate.endAt) && !recordedExit(candidate));
+    && now >= new Date(candidate.startAt) && now < new Date(candidate.endAt) && !recordedExitForShift(dayState, candidate, now));
   const activeEnd = active?.endAt ? new Date(active.endAt) : null;
   const shiftActive = Boolean(active);
   const activeNight = Boolean(active && isNightShift(active.shift));
 
   const recentNight = candidates.filter(candidate => isNightShift(candidate.shift)).map(candidate => {
-    const real = recordedExit(candidate);
+    const real = recordedExitForShift(dayState, candidate, now);
     return { exitAt: real ?? new Date(candidate.endAt!), recorded: Boolean(real) };
   }).filter(candidate => {
     const minutes = (now.getTime() - candidate.exitAt.getTime()) / 60_000;
