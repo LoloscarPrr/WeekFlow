@@ -185,7 +185,7 @@ export function MovePlayer({ move }: { move: MoveController }) {
             <Pressable accessibilityRole="button" style={styles.linkButton} onPress={() => finishSession(false)}><Text style={styles.linkText}>Finalizar antes de tiempo</Text></Pressable>
           </View>
 
-          {activeSession.paused ? <Text style={styles.pauseCopy}>En pausa. Ni el ejercicio ni el tiempo de sesión avanzan.</Text> : null}
+          {activeSession.paused ? <Text style={styles.pauseCopy}>En pausa. Ni el ejercicio ni el tiempo de sesión avanzan. Al salir de Move o bloquear el teléfono, la sesión se pausa. Toca Continuar cuando estés listo.</Text> : null}
           <Text style={styles.safetyCopy}>Muévete a un ritmo controlable. Si aparece dolor, mareo o una carga deja de sentirse estable, cambia el ejercicio o detén la sesión.</Text>
         </View>
       </ScrollView>
