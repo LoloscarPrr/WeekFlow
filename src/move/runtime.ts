@@ -1,5 +1,6 @@
 import { sqliteStateStore } from '@/src/data/local/sqlite/SQLiteStateStore';
 import type { MoveRoutine } from './library';
+import type { ActiveMoveSession } from '@/src/state/persistence';
 const RUNTIME_KEY = 'move-runtime-v1';
 const NOTES_KEY = 'move-feedback-notes-v1';
 
@@ -7,6 +8,7 @@ export type MoveRuntime = {
   sessionId: string;
   routineId: string;
   routineSnapshot?: MoveRoutine;
+  lastCheckpointAt?: string;
   phase: 'exercise' | 'rest';
   phaseStartedAt: string;
   phasePausedAt: string | null;
@@ -15,7 +17,7 @@ export type MoveRuntime = {
 };
 
 export function createMoveRuntime(sessionId: string, routineId: string, now = new Date(), routineSnapshot?: MoveRoutine): MoveRuntime {
-  return { sessionId, routineId, ...(routineSnapshot ? { routineSnapshot } : {}), phase: 'exercise', phaseStartedAt: now.toISOString(), phasePausedAt: null, phasePausedTotalMs: 0, exerciseOverrides: {} };
+  return { sessionId, routineId, ...(routineSnapshot ? { routineSnapshot } : {}), phase: 'exercise', lastCheckpointAt: now.toISOString(), phaseStartedAt: now.toISOString(), phasePausedAt: null, phasePausedTotalMs: 0, exerciseOverrides: {} };
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -59,7 +61,38 @@ export function loadMoveRuntime(sessionId?: string | null): MoveRuntime | null {
   const parsed = sqliteStateStore.read<Partial<MoveRuntime>>(RUNTIME_KEY);
   if (!parsed?.sessionId || !parsed.phaseStartedAt || !Number.isFinite(Date.parse(parsed.phaseStartedAt))) return null;
   if (sessionId && parsed.sessionId !== sessionId) return null;
-  return { sessionId: parsed.sessionId, routineId: typeof parsed.routineId === 'string' ? parsed.routineId : '', routineSnapshot: validMoveRoutineSnapshot(parsed.routineSnapshot, parsed.routineId ?? '') ? parsed.routineSnapshot : undefined, phase: parsed.phase === 'rest' ? 'rest' : 'exercise', phaseStartedAt: parsed.phaseStartedAt, phasePausedAt: typeof parsed.phasePausedAt === 'string' ? parsed.phasePausedAt : null, phasePausedTotalMs: typeof parsed.phasePausedTotalMs === 'number' ? parsed.phasePausedTotalMs : 0, exerciseOverrides: parsed.exerciseOverrides && typeof parsed.exerciseOverrides === 'object' ? parsed.exerciseOverrides as Record<string, string> : {} };
+  return { sessionId: parsed.sessionId, routineId: typeof parsed.routineId === 'string' ? parsed.routineId : '', routineSnapshot: validMoveRoutineSnapshot(parsed.routineSnapshot, parsed.routineId ?? '') ? parsed.routineSnapshot : undefined, lastCheckpointAt: typeof parsed.lastCheckpointAt === 'string' && Number.isFinite(Date.parse(parsed.lastCheckpointAt)) ? parsed.lastCheckpointAt : undefined, phase: parsed.phase === 'rest' ? 'rest' : 'exercise', phaseStartedAt: parsed.phaseStartedAt, phasePausedAt: typeof parsed.phasePausedAt === 'string' ? parsed.phasePausedAt : null, phasePausedTotalMs: typeof parsed.phasePausedTotalMs === 'number' ? parsed.phasePausedTotalMs : 0, exerciseOverrides: parsed.exerciseOverrides && typeof parsed.exerciseOverrides === 'object' ? parsed.exerciseOverrides as Record<string, string> : {} };
+}
+
+/** A process restart has no reliable evidence of elapsed exercise time.
+ * Freeze at the last committed transition; a live blur may supply a later observed tick.
+ * Never change step, phase, routine or overrides during interruption.
+ */
+export function pauseMoveForInterruption(session: ActiveMoveSession, runtime: MoveRuntime, nowMs: number, observedMs?: number): { session: ActiveMoveSession; runtime: MoveRuntime } | null {
+  if (runtime.sessionId !== session.id) return null;
+  const sessionStart = Date.parse(session.startedAt);
+  const phaseStart = Date.parse(runtime.phaseStartedAt);
+  if (![sessionStart, phaseStart, nowMs, session.pausedTotalMs, runtime.phasePausedTotalMs].every(Number.isFinite)
+    || session.pausedTotalMs < 0 || runtime.phasePausedTotalMs < 0 || phaseStart < sessionStart) return null;
+  if (session.paused) {
+    const pausedAt = Date.parse(session.pausedAt ?? '');
+    const phasePausedAt = Date.parse(runtime.phasePausedAt ?? '');
+    return Number.isFinite(pausedAt) && Number.isFinite(phasePausedAt)
+      && pausedAt >= sessionStart + session.pausedTotalMs
+      && phasePausedAt >= phaseStart + runtime.phasePausedTotalMs
+      && pausedAt <= nowMs && phasePausedAt <= nowMs
+      ? { session, runtime } : null;
+  }
+  if (runtime.phasePausedAt) return null;
+  const lower = Math.max(sessionStart + session.pausedTotalMs, phaseStart + runtime.phasePausedTotalMs);
+  if (lower > nowMs) return null;
+  const committed = Date.parse(runtime.lastCheckpointAt ?? '');
+  const observed = observedMs ?? committed;
+  const safe = Math.min(nowMs, Math.max(lower, Number.isFinite(committed) ? committed : lower,
+    Number.isFinite(observed) ? observed : lower));
+  const stamp = new Date(safe).toISOString();
+  return { session: { ...session, paused: true, pausedAt: stamp },
+    runtime: { ...runtime, phasePausedAt: stamp, lastCheckpointAt: stamp } };
 }
 
 export function saveMoveRuntime(runtime: MoveRuntime) { sqliteStateStore.write(RUNTIME_KEY, runtime); }
