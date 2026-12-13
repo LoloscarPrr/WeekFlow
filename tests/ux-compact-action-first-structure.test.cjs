@@ -75,3 +75,20 @@ assert.match(pillarTabs, /alignSelf: 'stretch'/,'pillar tabs fit available width
 assert.match(brand, /isCompact && styles.logoCompact/,'compact header reduces logo space');
 assert.match(brand, /wordmark: \{ flexShrink: 1, minWidth: 0 \}/,'brand text can adapt to narrow layouts');
 console.log('Shared navigation touch targets, selection and compact header checks passed.');
+
+const artwork = read('src/components/navigationArtwork.ts');
+for (const name of ['pillars','assistant']) {
+  const encoded = artwork.match(new RegExp(name + ": 'data:image/png;base64,([A-Za-z0-9+/=]+)'"))?.[1];
+  assert.ok(encoded, name + ' has bundled local artwork');
+  const png = Buffer.from(encoded,'base64');
+  assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+  assert.equal(png.readUInt32BE(16),48);
+  assert.equal(png.readUInt32BE(20),48);
+  assert.ok(png.includes(Buffer.from('tRNS')),'transparent icon background');
+  assert.ok(bottomNav.includes('navigationArtwork.'+name),'icon wired to nav');
+}
+assert.doesNotMatch(bottomNav,/icon: '◇'|icon: '✦'/,'old symbols replaced');
+assert.match(bottomNav,/source=\{\{ uri: item.icon \}\}/);
+assert.match(bottomNav,/importantForAccessibility="no-hide-descendants"/);
+assert.match(bottomNav,/artworkInactive/);
+console.log('WeekFlow local navigation artwork checks passed.');
