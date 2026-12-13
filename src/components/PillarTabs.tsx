@@ -23,7 +23,7 @@ export function PillarTabs({ active }: { active: PillarTab }) {
 const styles = StyleSheet.create({
   wrap: {
     flexDirection: 'row',
-    alignSelf: 'flex-start',
+    alignSelf: 'stretch',
     gap: 6,
     marginTop: 22,
     padding: 4,
@@ -33,16 +33,22 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
   },
   tab: {
-    paddingHorizontal: 16,
-    paddingVertical: 9,
+    flex: 1,
+    minWidth: 0,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 8,
     borderRadius: 12,
   },
   tabActive: {
-    backgroundColor: '#173B69',
+    backgroundColor: colors.surface2,
   },
   text: {
     color: colors.muted,
-    fontSize: 13,
+    fontSize: 14,
+    textAlign: 'center',
     fontWeight: '900',
   },
   textActive: {
