@@ -59,3 +59,19 @@ assert.match(rest, /content\.plan\.nap/, 'rest nap remains');
 assert.match(rest, /content\.plan\.nextStart/, 'rest shift context remains');
 
 console.log('WF-UX-003 compact action-first structure checks passed.');
+
+const bottomNav = read('src/components/BottomNav.tsx');
+const pillarTabs = read('src/components/PillarTabs.tsx');
+const brand = read('src/components/Brand.tsx');
+assert.match(bottomNav, /minHeight: 48/,'main destinations retain a 48dp minimum height');
+assert.doesNotMatch(bottomNav, /minHeight: 42|fontSize: 8/,'compact navigation must not shrink tiny targets or text');
+assert.match(bottomNav, /item.path === '\/garden' && pathname === '\/habits'/,'Habits belongs to the Garden zone');
+assert.match(bottomNav, /active && styles.itemActive/,'selected tab has more than a text-color change');
+assert.match(bottomNav, /accessibilityState=\{\{ selected: active \}\}/,'screen reader selection remains exposed');
+assert.match(bottomNav, /Keyboard.isVisible\(\)/,'keyboard initial state checked at mount');
+assert.match(bottomNav, /if \(keyboardVisible\) return null/,'keyboard hides navigation');
+assert.match(pillarTabs, /minHeight: 48/,'pillar tabs use consistent touch targets');
+assert.match(pillarTabs, /alignSelf: 'stretch'/,'pillar tabs fit available width');
+assert.match(brand, /isCompact && styles.logoCompact/,'compact header reduces logo space');
+assert.match(brand, /wordmark: \{ flexShrink: 1, minWidth: 0 \}/,'brand text can adapt to narrow layouts');
+console.log('Shared navigation touch targets, selection and compact header checks passed.');

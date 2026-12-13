@@ -17,7 +17,7 @@ export function BottomNav() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const { isCompact, isWide, navMaxWidth } = useAdaptiveLayout();
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(() => Keyboard.isVisible());
 
   useEffect(() => {
     const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
@@ -46,6 +46,7 @@ export function BottomNav() {
             : pathname === item.path
               || pathname.startsWith(`${item.path}/`)
               || (item.path === '/week' && pathname === '/import')
+              || (item.path === '/garden' && pathname === '/habits')
               || (item.path === '/assistant' && ['/privacy', '/account', '/notifications'].includes(pathname))
               || (item.path === '/pillars' && ['/food', '/food-library', '/food-shopping', '/food-prep', '/rest', '/move-library'].includes(pathname));
           return (
@@ -54,10 +55,10 @@ export function BottomNav() {
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
               accessibilityLabel={item.label}
-              style={[styles.item, isCompact && styles.itemCompact]}
+              style={({ pressed }) => [styles.item, active && styles.itemActive, pressed && styles.itemPressed]}
               onPress={() => { if (pathname !== item.path) router.replace(item.path); }}
             >
-              <Text style={[styles.icon, isCompact && styles.iconCompact, active && styles.active]}>{item.icon}</Text>
+              <Text accessible={false} importantForAccessibility="no" style={[styles.icon, isCompact && styles.iconCompact, active && styles.active]}>{item.icon}</Text>
               <Text style={[styles.label, isCompact && styles.labelCompact, active && styles.active]}>{item.label}</Text>
             </Pressable>
           );
@@ -95,14 +96,17 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 44,
+    minHeight: 48,
+    minWidth: 0,
+    paddingVertical: 4,
+    paddingHorizontal: 1,
+    borderRadius: 12,
   },
-  itemCompact: {
-    minHeight: 42,
-  },
-  icon: { color: '#7187A6', fontSize: 16, fontWeight: '800' },
+  itemActive: { backgroundColor: colors.surface2 },
+  itemPressed: { opacity: 0.75 },
+  icon: { color: colors.muted, fontSize: 16, fontWeight: '800' },
   iconCompact: { fontSize: 15 },
-  label: { color: '#7187A6', fontSize: 9, fontWeight: '800', marginTop: 1 },
-  labelCompact: { fontSize: 8 },
+  label: { color: colors.muted, fontSize: 11, fontWeight: '700', marginTop: 2, textAlign: 'center' },
+  labelCompact: { fontSize: 10 },
   active: { color: colors.blue },
 });
