@@ -246,6 +246,16 @@ export function finishMoveCheckpoint(record: MoveSessionRecord): boolean {
   return true;
 }
 
+/** Explicitly abandon an unrecoverable legacy session without inventing a workout record. */
+export function discardMoveCheckpoint(sessionId: string): boolean {
+  if (loadActiveMoveSession()?.id !== sessionId) return false;
+  sqliteStateStore.writeBatch([
+    { key: MOVE_ACTIVE_KEY, value: null },
+    { key: MOVE_RUNTIME_KEY, value: null },
+  ]);
+  return true;
+}
+
 export function clearActiveMoveSession() {
   sqliteStateStore.delete(MOVE_ACTIVE_KEY);
 }

@@ -560,3 +560,16 @@ assert.doesNotMatch(moveController,/saveActiveMoveSession\(|clearActiveMoveSessi
 assert.match(moveController,/persistCheckpoint\(next, nextRuntime, true\)/);
 assert.match(moveController,/finishMoveCheckpoint\(record\)/);
 console.log('Move checkpoint atomicity and repeat protection passed (mock native database).');
+
+assert.equal(foodPersistence.saveMoveCheckpoint({...activeMove,id:'legacy-session'},{...moveRuntime,sessionId:'legacy-session'},true),true);
+const legacyHistory = rows.get('move-history');
+const legacyActive = rows.get('move-active-session');
+failKey = 'move-runtime-v1';
+assert.throws(()=>foodPersistence.discardMoveCheckpoint('legacy-session'),/simulated write failure/);
+assert.equal(rows.get('move-active-session'),legacyActive,'failed discard keeps session');
+failKey = null;
+assert.equal(foodPersistence.discardMoveCheckpoint('other-session'),false,'discard only exact active session');
+assert.equal(foodPersistence.discardMoveCheckpoint('legacy-session'),true);
+assert.equal(foodPersistence.loadActiveMoveSession(),null);
+assert.equal(store.read('move-runtime-v1'),null);
+assert.equal(rows.get('move-history'),legacyHistory,'discard never fabricates or deletes previous training records');

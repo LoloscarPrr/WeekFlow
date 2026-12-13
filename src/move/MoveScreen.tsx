@@ -1,3 +1,7 @@
+import { Alert, Pressable, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Brand } from '@/src/components/Brand';
+import { moveStyles as styles } from '@/src/move/styles';
 import { useEffect, useRef } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { MoveHome } from '@/src/move/MoveHome';
@@ -20,6 +24,22 @@ export default function MoveScreen() {
     if (move.prepareWeeklySessionById(moveSlotId)) lastRequested.current = moveSlotId;
   }, [moveSlotId, move.activeSession]);
 
+  if (move.activeSession && move.recoveryBlocked) return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={styles.content}>
+        <Brand />
+        <Text accessibilityRole="header" style={styles.title}>No pudimos recuperar esta sesión</Text>
+        <Text style={styles.recommendCopy}>La sesión guardada no contiene una rutina completa y verificable. No cambiaremos tus ejercicios ni registraremos un entrenamiento que no podemos comprobar.</Text>
+        <Pressable accessibilityRole="button" style={styles.recommendUseButton} onPress={() => Alert.alert(
+          '¿Cerrar sesión incompleta?',
+          'Se quitará la sesión activa sin añadir un entrenamiento al historial. Tus entrenamientos anteriores se conservan.',
+          [{ text: 'Cancelar', style: 'cancel' }, { text: 'Cerrar sesión', style: 'destructive', onPress: move.discardUnrecoverableSession }]
+        )}>
+          <Text style={styles.recommendUseText}>Cerrar sesión sin registrar</Text>
+        </Pressable>
+      </View>
+    </SafeAreaView>
+  );
   if (move.activeSession && move.runtime) return <MovePlayer move={move} />;
   return <MoveHome move={move} />;
 }
