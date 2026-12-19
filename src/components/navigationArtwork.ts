@@ -1,6 +1,24 @@
-// Original WeekFlow navigation artwork, transparent 48px PNGs.
-// Designed for compact sizes; no new native dependency.
+// WeekFlow Quartz: approved Ionic column and symmetrical brain.
+// Bundled PNGs, no remote resources. Active crystal; inactive outline.
 export const navigationArtwork = {
-  pillars: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAMAAABg3Am1AAAASFBMVEXV6//I5v4vaavS6/623PuKuehpn9fF5P09fcm/7f9Df8NDd7FPg7sAAADK5/6UyPdtrOqr2P1Ih89Wldl4t/Hh8v+d0v8iW5/9c06aAAAAGHRSTlMSZ//t+v3/mf8I////AP3+/v7////////RrlyEAAABjUlEQVR42u3WW3eDIAwA4HBfu5Vw0fr//+kSkGrFdePstXnigN8BIhHhNhjwaDj/ItylA8LPiod0pLgjxTRNIYScc0pJixOgBgA45X8J5WADovYhxhL3MkGZgucIKdE01njRQH3eyGWRtgeJ+6+0rhxFBVBWb6ibhswR5NqfODwU4Ep+PhfrtV3kEcjlarNcJAPjGICfGchFU4bOQLA5V8BTPIC1lFI8A5mALOBD7wBFpH3nHkhOUi4gMrg8AKejzxL3NlCWdFNqBfbLxv6NUV4bsLpkqZ0i2oP27ng6neZNV8AvgjOr/AagO87eNGBUfQ8sWsDtsKBIAlmkjAraWWq1wOcLaRvluNJ++akyqtHEtSbWJYCgKG2c/OwrwNkEfB7d1UMLDHoDWMFpiW4Ax0EcBYijIOAoIBHGABfzEAhv8AYdMNFUwI3XgGs34lPErZpPgFi/TvUiqtSYKH4C4NutuF6K9U7MT1+3XXv9nnUgBQWnQHh1DnaX7v5P4PWlC4N/Akb8H4AaXNJf4xv763sHVaWesgAAAABJRU5ErkJggg==',
-  assistant: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAMAAABg3Am1AAAASFBMVEUAAACMyv+Myf+MyP+Lyv+Myv+Myf+Lyf+Myv+N1f+qqv+Av/////+A//8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACNlbHBAAAAGHRSTlMA/S8UcNGyTI4JAwUBAgAAAAAAAAAAAABgv/d/AAABTUlEQVR42u1VSZbFIAg0IEKGvv91O3GKBvSnN3/VbPKCBRQI6Ny/fEsOAGaAn3do9GHJEjx+hsvSSYApfPOLElkn7iljPJzCkn5pyAsigLgme3BKB2b+uVfy2CLidfiktvKQAd31shAjgSs0DkNrUkHxRwmCxVewAvRKvEsajBD+oStXyMXbM4uTJ7XuSz/5wpeciu/v3732H9T4qFLgvsRLuJ2Aqgh3Ljj5RiiqtSeQY+6R2wkC1SKHaYD5G/nLLMXbAOrcbLMUM2tIdhG/OpOAism5+Jvum8c9uNQZaSTQ6hsxmhubhlOH8MJJe0Zqd9FwdiNPVmrWxWz6KhgHwSaV+tYaRVysyGn12FxZ3b8Dme0l1xsglK08XK/ZYPfUrePxBs/t0cGJJ7v7MoAWTjJf9s2K96fwx9ekwvHl0/bqzXka/AF+zdW0Jt+SX7B9BjT6pxANAAAAAElFTkSuQmCC',
+  now: {
+    active: require('../../assets/navigation/quartz/now-active.png'),
+    inactive: require('../../assets/navigation/quartz/now-inactive.png'),
+  },
+  week: {
+    active: require('../../assets/navigation/quartz/week-active.png'),
+    inactive: require('../../assets/navigation/quartz/week-inactive.png'),
+  },
+  pillars: {
+    active: require('../../assets/navigation/quartz/pillars-active.png'),
+    inactive: require('../../assets/navigation/quartz/pillars-inactive.png'),
+  },
+  garden: {
+    active: require('../../assets/navigation/quartz/garden-active.png'),
+    inactive: require('../../assets/navigation/quartz/garden-inactive.png'),
+  },
+  assistant: {
+    active: require('../../assets/navigation/quartz/assistant-active.png'),
+    inactive: require('../../assets/navigation/quartz/assistant-inactive.png'),
+  },
 } as const;

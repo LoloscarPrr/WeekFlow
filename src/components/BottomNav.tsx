@@ -3,14 +3,14 @@ import { useEffect, useState } from 'react';
 import { Image, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAdaptiveLayout } from '@/src/presentation/layout/useAdaptiveLayout';
-import { navigationArtwork } from './navigationArtwork';
 import { colors } from '@/src/theme/colors';
+import { navigationArtwork } from './navigationArtwork';
 
 const items = [
-  { label: 'Ahora', icon: '◉', path: '/' },
-  { label: 'Semana', icon: '▦', path: '/week' },
+  { label: 'Ahora', icon: navigationArtwork.now, path: '/' },
+  { label: 'Semana', icon: navigationArtwork.week, path: '/week' },
   { label: 'Pilares', icon: navigationArtwork.pillars, path: '/pillars' },
-  { label: 'Jardín', icon: '✿', path: '/garden' },
+  { label: 'Jardín', icon: navigationArtwork.garden, path: '/garden' },
   { label: 'Asistente', icon: navigationArtwork.assistant, path: '/assistant' },
 ] as const;
 
@@ -59,14 +59,13 @@ export function BottomNav() {
               style={({ pressed }) => [styles.item, active && styles.itemActive, pressed && styles.itemPressed]}
               onPress={() => { if (pathname !== item.path) router.replace(item.path); }}
             >
-              <View style={styles.iconSlot} accessible={false} importantForAccessibility="no-hide-descendants">
-                {item.path === '/pillars' || item.path === '/assistant' ? (
-                  <Image accessible={false} source={{ uri: item.icon }} resizeMode="contain"
-                    style={[styles.artwork, !active && styles.artworkInactive]} />
-                ) : (
-                  <Text style={[styles.icon, isCompact && styles.iconCompact, active && styles.active]}>{item.icon}</Text>
-                )}
-              </View>
+              <Image
+                accessible={false}
+                importantForAccessibility="no"
+                source={active ? item.icon.active : item.icon.inactive}
+                resizeMode="contain"
+                style={[styles.artwork, isCompact && styles.artworkCompact, !active && styles.artworkInactive]}
+              />
               <Text style={[styles.label, isCompact && styles.labelCompact, active && styles.active]}>{item.label}</Text>
             </Pressable>
           );
@@ -112,11 +111,9 @@ const styles = StyleSheet.create({
   },
   itemActive: { backgroundColor: colors.surface2 },
   itemPressed: { opacity: 0.75 },
-  iconSlot: { height: 24, alignItems: 'center', justifyContent: 'center' },
-  artwork: { width: 23, height: 23 },
-  artworkInactive: { opacity: 0.75 },
-  icon: { color: colors.muted, fontSize: 16, fontWeight: '800' },
-  iconCompact: { fontSize: 15 },
+  artwork: { width: 26, height: 26 },
+  artworkCompact: { width: 24, height: 24 },
+  artworkInactive: { tintColor: colors.muted },
   label: { color: colors.muted, fontSize: 11, fontWeight: '700', marginTop: 2, textAlign: 'center' },
   labelCompact: { fontSize: 10 },
   active: { color: colors.blue },

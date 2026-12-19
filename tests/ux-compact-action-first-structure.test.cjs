@@ -77,18 +77,20 @@ assert.match(brand, /wordmark: \{ flexShrink: 1, minWidth: 0 \}/,'brand text can
 console.log('Shared navigation touch targets, selection and compact header checks passed.');
 
 const artwork = read('src/components/navigationArtwork.ts');
-for (const name of ['pillars','assistant']) {
-  const encoded = artwork.match(new RegExp(name + ": 'data:image/png;base64,([A-Za-z0-9+/=]+)'"))?.[1];
-  assert.ok(encoded, name + ' has bundled local artwork');
-  const png = Buffer.from(encoded,'base64');
-  assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
-  assert.equal(png.readUInt32BE(16),48);
-  assert.equal(png.readUInt32BE(20),48);
-  assert.ok(png.includes(Buffer.from('tRNS')),'transparent icon background');
-  assert.ok(bottomNav.includes('navigationArtwork.'+name),'icon wired to nav');
+for (const name of ['now', 'week', 'pillars', 'garden', 'assistant']) {
+  assert.ok(bottomNav.includes('navigationArtwork.' + name), name + ' wired to tab');
+  for (const state of ['active', 'inactive']) {
+    const file = 'assets/navigation/quartz/' + name + '-' + state + '.png';
+    assert.ok(artwork.includes("require('../../" + file + "')"), file + ' bundled');
+    const png = fs.readFileSync(file);
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    assert.equal(png.readUInt32BE(16), 96, file + ' width');
+    assert.equal(png.readUInt32BE(20), 96, file + ' height');
+    assert.equal(png[25], 6, file + ' RGBA transparency');
+  }
 }
-assert.doesNotMatch(bottomNav,/icon: '◇'|icon: '✦'/,'old symbols replaced');
-assert.match(bottomNav,/source=\{\{ uri: item.icon \}\}/);
-assert.match(bottomNav,/importantForAccessibility="no-hide-descendants"/);
-assert.match(bottomNav,/artworkInactive/);
-console.log('WeekFlow local navigation artwork checks passed.');
+assert.match(bottomNav, /source=\{active \? item.icon.active : item.icon.inactive\}/);
+assert.doesNotMatch(bottomNav, /icon: '[◉▦◇✿✦]'/, 'legacy glyphs removed');
+assert.match(bottomNav, /importantForAccessibility="no"/);
+assert.match(bottomNav, /isCompact && styles.artworkCompact/);
+console.log('WeekFlow Quartz artwork, states and local asset checks passed.');
