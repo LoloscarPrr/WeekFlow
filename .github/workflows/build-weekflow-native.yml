@@ -3,7 +3,7 @@ name: Build WeekFlow Native Android
 on:
   workflow_dispatch:
   push:
-    branches: ["main"]
+    branches: ["test/weekflow-quartz-android"]
     paths:
       - "app/**"
       - "src/**"
@@ -18,7 +18,7 @@ on:
       - ".github/workflows/build-weekflow-native.yml"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -375,23 +375,3 @@ jobs:
           path: output/WeekFlow-Alpha-v${{ steps.version.outputs.version }}-Play.aab
           if-no-files-found: error
           retention-days: 3
-
-      - name: Publish Android outputs to GitHub Releases
-        if: github.event_name != 'pull_request'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          VERSION="${{ steps.version.outputs.version }}"
-          TAG="weekflow-v${VERSION}"
-          APK="output/WeekFlow-Alpha-v${VERSION}-Standalone.apk"
-          AAB="output/WeekFlow-Alpha-v${VERSION}-Play.aab"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" "$AAB" --clobber
-          else
-            gh release create "$TAG" "$APK" "$AAB" \
-              --target "$GITHUB_SHA" \
-              --title "WeekFlow Alpha v${VERSION}" \
-              --notes "Build Android automático de WeekFlow Alpha v${VERSION}: APK independiente + AAB para Google Play. Compilado y validado por GitHub Actions."
-          fi
