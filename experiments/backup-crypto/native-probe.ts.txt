@@ -1,0 +1,14 @@
+// Candidate only; copied into the app by CI to typecheck the real SDK APIs.
+import { AESEncryptionKey, AESSealedData, aesEncryptAsync, aesDecryptAsync, getRandomBytesAsync } from 'expo-crypto';
+import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+export async function probeBackupCrypto(password: Uint8Array, plaintext: Uint8Array) {
+  const salt=await getRandomBytesAsync(16);
+  const keyBytes=await pbkdf2Async(sha256,password,salt,{c:600000,dkLen:32,asyncTick:10});
+  try {
+    const key=await AESEncryptionKey.import(keyBytes);
+    const sealed=await aesEncryptAsync(plaintext,key);
+    const bytes=await sealed.combined();
+    return {salt,combined:bytes,plaintext:await aesDecryptAsync(AESSealedData.fromCombined(bytes),key)};
+  } finally {keyBytes.fill(0);}
+}
