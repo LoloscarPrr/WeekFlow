@@ -75,3 +75,22 @@ assert.match(pillarTabs, /alignSelf: 'stretch'/,'pillar tabs fit available width
 assert.match(brand, /isCompact && styles.logoCompact/,'compact header reduces logo space');
 assert.match(brand, /wordmark: \{ flexShrink: 1, minWidth: 0 \}/,'brand text can adapt to narrow layouts');
 console.log('Shared navigation touch targets, selection and compact header checks passed.');
+
+const artwork = read('src/components/navigationArtwork.ts');
+for (const name of ['now', 'week', 'pillars', 'garden', 'assistant']) {
+  assert.ok(bottomNav.includes('navigationArtwork.' + name), name + ' wired to tab');
+  for (const state of ['active', 'inactive']) {
+    const file = 'assets/navigation/quartz/' + name + '-' + state + '.png';
+    assert.ok(artwork.includes("require('../../" + file + "')"), file + ' bundled');
+    const png = fs.readFileSync(file);
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    assert.equal(png.readUInt32BE(16), 96, file + ' width');
+    assert.equal(png.readUInt32BE(20), 96, file + ' height');
+    assert.equal(png[25], 6, file + ' RGBA transparency');
+  }
+}
+assert.match(bottomNav, /source=\{active \? item.icon.active : item.icon.inactive\}/);
+assert.doesNotMatch(bottomNav, /icon: '[◉▦◇✿✦]'/, 'legacy glyphs removed');
+assert.match(bottomNav, /importantForAccessibility="no"/);
+assert.match(bottomNav, /isCompact && styles.artworkCompact/);
+console.log('WeekFlow Quartz artwork, states and local asset checks passed.');
