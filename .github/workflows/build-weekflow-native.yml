@@ -3,7 +3,7 @@ name: Build WeekFlow Native Android
 on:
   workflow_dispatch:
   push:
-    branches: ["main"]
+    branches: ["test/wf-move-016-android"]
     paths:
       - "app/**"
       - "src/**"
@@ -18,7 +18,7 @@ on:
       - ".github/workflows/build-weekflow-native.yml"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -333,65 +333,24 @@ jobs:
           ./gradlew assembleRelease --no-daemon --max-workers=2
           ./gradlew --stop || true
 
-      - name: Build signed Play AAB
-        working-directory: android
-        env:
-          NODE_ENV: production
-          WEEKFLOW_KEYSTORE_PATH: ${{ github.workspace }}/android/app/weekflow-release.jks
-          WEEKFLOW_KEYSTORE_PASSWORD: ${{ secrets.WEEKFLOW_KEYSTORE_PASSWORD }}
-          WEEKFLOW_KEY_ALIAS: ${{ secrets.WEEKFLOW_KEY_ALIAS }}
-          WEEKFLOW_KEY_PASSWORD: ${{ secrets.WEEKFLOW_KEY_PASSWORD }}
-        run: |
-          chmod +x gradlew
-          ./gradlew bundleRelease --no-daemon --max-workers=2
-          ./gradlew --stop || true
-
-      - name: Prepare Android outputs
+      - name: Prepare and verify standalone Android APK
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="${{ steps.version.outputs.version }}"
           mkdir -p output
           APK="$(find android/app/build/outputs/apk/release -name '*.apk' | head -n 1)"
-          AAB="$(find android/app/build/outputs/bundle/release -name '*.aab' | head -n 1)"
-          if [ -z "$APK" ]; then echo "No release APK found"; exit 1; fi
-          if [ -z "$AAB" ]; then echo "No release AAB found"; exit 1; fi
-          cp "$APK" "output/WeekFlow-Alpha-v${VERSION}-Standalone.apk"
-          cp "$AAB" "output/WeekFlow-Alpha-v${VERSION}-Play.aab"
-          ls -lh output/
+          test -s "$APK"
+          BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)"
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK"
+          "$BUILD_TOOLS/aapt" dump badging "$APK" | sed -n '1p'
+          cp "$APK" "output/WeekFlow-Move-0.5.50.apk"
+          sha256sum output/*.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: WeekFlow-Alpha-v${{ steps.version.outputs.version }}-Standalone-APK
-          path: output/WeekFlow-Alpha-v${{ steps.version.outputs.version }}-Standalone.apk
+          name: WeekFlow-Move-0.5.50-APK
+          path: output/WeekFlow-Move-0.5.50.apk
           if-no-files-found: error
-          retention-days: 3
-
-      - name: Upload Play AAB artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: WeekFlow-Alpha-v${{ steps.version.outputs.version }}-Play-AAB
-          path: output/WeekFlow-Alpha-v${{ steps.version.outputs.version }}-Play.aab
-          if-no-files-found: error
-          retention-days: 3
-
-      - name: Publish Android outputs to GitHub Releases
-        if: github.event_name != 'pull_request'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          VERSION="${{ steps.version.outputs.version }}"
-          TAG="weekflow-v${VERSION}"
-          APK="output/WeekFlow-Alpha-v${VERSION}-Standalone.apk"
-          AAB="output/WeekFlow-Alpha-v${VERSION}-Play.aab"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" "$AAB" --clobber
-          else
-            gh release create "$TAG" "$APK" "$AAB" \
-              --target "$GITHUB_SHA" \
-              --title "WeekFlow Alpha v${VERSION}" \
-              --notes "Build Android automático de WeekFlow Alpha v${VERSION}: APK independiente + AAB para Google Play. Compilado y validado por GitHub Actions."
-          fi
+          retention-days: 21
+          compression-level: 0
