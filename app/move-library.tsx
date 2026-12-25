@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { router } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Brand } from '@/src/components/Brand';
 import {
   MOVE_EXERCISE_LIBRARY,
@@ -9,13 +9,24 @@ import {
   type MovePattern,
 } from '@/src/move/exerciseCatalog';
 import {
-  moveExerciseCompatible,
   moveExerciseEquipmentLabel,
   moveExerciseSelectionEligible,
 } from '@/src/move/library';
-import { MOVE_EXPERIENCE_OPTIONS, type MovePreferences } from '@/src/move/adaptation';
+import { isStrengthMovement, wantsStrength } from '@/src/move/strength';
+import { MOVE_EXPERIENCE_OPTIONS, type MoveEquipmentType, type MovePreferences } from '@/src/move/adaptation';
 import { loadMovePreferences, saveMovePreferences } from '@/src/state/persistence';
 import { colors } from '@/src/theme/colors';
+
+const equipmentNames: Record<MoveEquipmentType, string> = {
+  dumbbells: 'Mancuernas', barbell: 'Barra', kettlebell: 'Kettlebell', band: 'Banda', bench: 'Banco',
+  pullupBar: 'Barra de dominadas', cable: 'Polea', machine: 'Máquina', suspension: 'Suspensión',
+  medicineBall: 'Balón medicinal', jumpRope: 'Cuerda', stepBox: 'Cajón', foamRoller: 'Rodillo',
+  weightedVest: 'Chaleco', battleRope: 'Cuerdas de batalla', parallelBars: 'Paralelas',
+};
+
+const gearFilter = ['all', 'dumbbells', 'barbell', 'kettlebell', 'body', 'excluded'] as const;
+type Gear = typeof gearFilter[number];
+const gearLabels = { ...equipmentNames, all: 'Todo', body: 'Peso corporal', excluded: 'Descartados' };
 
 type PatternFilter = 'all' | MovePattern;
 
@@ -32,16 +43,21 @@ export default function MoveLibraryScreen() {
   const [preferences, setPreferences] = useState<MovePreferences>(() => loadMovePreferences());
   const [query, setQuery] = useState('');
   const [pattern, setPattern] = useState<PatternFilter>('all');
-  const [compatibleOnly, setCompatibleOnly] = useState(false);
+  const [compatibleOnly, setCompatibleOnly] = useState(true);
+  const [gear, setGear] = useState<Gear>('all');
+  const [strengthOnly, setStrengthOnly] = useState(() => wantsStrength(preferences));
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return MOVE_EXERCISE_LIBRARY
+      .filter(exercise => gear === 'all' || (gear === 'excluded' ? preferences.excludedExerciseIds.includes(exercise.id)
+        : gear === 'body' ? !exercise.equipment?.length : exercise.equipment?.includes(gear)))
+      .filter(exercise => !strengthOnly || isStrengthMovement(exercise))
       .filter((exercise) => pattern === 'all' || exercise.pattern === pattern)
       .filter((exercise) => !compatibleOnly || moveExerciseSelectionEligible(exercise, preferences))
       .filter((exercise) => {
         if (!needle) return true;
-        const equipment = (exercise.equipment ?? []).join(' ');
+        const equipment = (exercise.equipment ?? []).map(item => equipmentNames[item]).join(' ');
         return `${exercise.title} ${MOVE_PATTERN_LABELS[exercise.pattern]} ${equipment}`
           .toLowerCase()
           .includes(needle);
@@ -51,7 +67,7 @@ export default function MoveLibraryScreen() {
         if (a.difficulty !== b.difficulty) return a.difficulty - b.difficulty;
         return a.title.localeCompare(b.title);
       });
-  }, [compatibleOnly, pattern, preferences, query]);
+  }, [compatibleOnly, pattern, preferences, query, gear, strengthOnly]);
 
   const profileCompatibleExercises = useMemo(
     () => MOVE_EXERCISE_LIBRARY.filter((exercise) => moveExerciseSelectionEligible(exercise, preferences)),
@@ -71,8 +87,13 @@ export default function MoveLibraryScreen() {
   }
 
   function resetExerciseSelection() {
-    saveMovePreferences({ ...preferences, excludedExerciseIds: [] });
-    setPreferences(loadMovePreferences());
+    Alert.alert('¿Volver a permitir todos los ejercicios?', 'Esto borra tus descartes. Las restricciones de tu perfil se mantienen.', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Restablecer', onPress: () => {
+        saveMovePreferences({ ...preferences, excludedExerciseIds: [] });
+        setPreferences(loadMovePreferences());
+      } },
+    ]);
   }
 
   return (
@@ -90,19 +111,8 @@ export default function MoveLibraryScreen() {
 
         <View style={styles.hero}>
           <Text style={styles.eyebrow}>MOVE · BIBLIOTECA</Text>
-          <Text style={styles.title}>Ejercicios que pueden crecer contigo.</Text>
-          <Text style={styles.copy}>
-            La biblioteca no separa ejercicios por género ni usa “tipos de cuerpo”.
-            Move filtra por energía, experiencia, impacto, restricciones, equipo real y dificultad previa.
-          </Text>
-        </View>
-
-        <View style={styles.learningCard}>
-          <Text style={styles.learningTitle}>Cómo aprende Move</Text>
-          <Text style={styles.learningCopy}>
-            Muy fácil → intenta subir una variante. Bien → mantiene el nivel. Difícil → baja una variante.
-            Demasiado → baja más y también reduce la dosis. Tus kilos registrados nunca aumentan solos.
-          </Text>
+          <Text style={styles.title}>Tus ejercicios</Text>
+          <Text style={styles.copy}>Toca ✓ para descartar o − para recuperar un ejercicio. Move respeta tu equipo, nivel y restricciones.</Text>
         </View>
 
         <TextInput
@@ -116,7 +126,23 @@ export default function MoveLibraryScreen() {
         />
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-          {PATTERNS.map((item) => {
+          {gearFilter.map(value => (
+            <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: value === gear }}
+              style={[styles.chip, gear === value && styles.chipActive]} onPress={() => {
+                setGear(value);
+                if (value === 'excluded') { setStrengthOnly(false); setPattern('all'); setQuery(''); }
+              }}>
+              <Text style={[styles.chipText, gear === value && styles.chipTextActive]}>{gearLabels[value]}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: strengthOnly }}
+            style={[styles.chip, strengthOnly && styles.chipActive]} onPress={() => { setPattern('all'); setStrengthOnly(value => !value); }}>
+            <Text style={[styles.chipText, strengthOnly && styles.chipTextActive]}>{strengthOnly ? '✓ ' : ''}Solo fuerza</Text>
+          </Pressable>
+          {PATTERNS.filter(item => !strengthOnly || (item.value !== 'mobility' && item.value !== 'conditioning')).map((item) => {
             const active = pattern === item.value;
             return (
               <Pressable
@@ -155,11 +181,12 @@ export default function MoveLibraryScreen() {
 
         <Text style={styles.count}>{filtered.length} ejercicios visibles</Text>
 
+        {!filtered.length ? <Text style={styles.copy}>Sin coincidencias. Revisa los filtros o desactiva «Solo compatibles» para ver los requisitos.</Text> : null}
         <View style={styles.list}>
           {filtered.map((exercise) => {
             const profileCompatible = moveExerciseSelectionEligible(exercise, preferences);
             const excludedByUser = preferences.excludedExerciseIds.includes(exercise.id);
-            const compatible = moveExerciseCompatible(exercise, preferences, 'moderada');
+            const compatible = profileCompatible && !excludedByUser;
             const equipment = moveExerciseEquipmentLabel(exercise, preferences);
             const statusLabel = !profileCompatible ? 'No compatible' : excludedByUser ? 'Excluido por ti' : 'Permitido';
             const statusSymbol = !profileCompatible ? '🔒' : excludedByUser ? '—' : '✓';
@@ -199,7 +226,8 @@ export default function MoveLibraryScreen() {
                 ]}>{statusLabel}</Text>
                 {(exercise.equipment?.length ?? 0) > 0 ? (
                   <Text style={styles.equipment}>
-                    {equipment ?? `Requiere: ${exercise.equipment?.join(' · ')}`}
+                    {profileCompatible && equipment ? equipment : `Requiere ${exercise.equipment?.map(item =>
+                      item === 'dumbbells' ? (exercise.singleDumbbell ? '1 mancuerna' : '2 mancuernas iguales') : equipmentNames[item]).join(' · ')}`}
                   </Text>
                 ) : (
                   <Text style={styles.equipment}>Peso corporal / sin equipo externo</Text>
@@ -229,7 +257,7 @@ const styles = StyleSheet.create({
   learningTitle: { color: '#8FC2FF', fontWeight: '900', fontSize: 13 },
   learningCopy: { color: '#BDD1E8', fontSize: 11, lineHeight: 17, marginTop: 4 },
   search: { marginTop: 16, minHeight: 50, borderRadius: 15, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, color: colors.text, paddingHorizontal: 14, fontSize: 14 },
-  chips: { gap: 8, paddingVertical: 12 },
+  chips: { gap: 8, paddingVertical: 6 },
   chip: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 11, borderRadius: 12, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface2 },
   chipActive: { borderColor: '#397EC4', backgroundColor: '#163B68' },
   chipText: { color: colors.muted, fontSize: 11, fontWeight: '900' },
