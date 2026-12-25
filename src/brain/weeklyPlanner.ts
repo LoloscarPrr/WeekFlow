@@ -256,6 +256,7 @@ export function proposeWeeklyPlan(input: PlannerInput): WeeklyProposal {
           lastEndedEarly: previousEndedEarly,
           previousExerciseIds: [],
         });
+        if (routine.unavailable) continue;
         const exerciseNames = [...new Set(routine.steps.flatMap(step => step.mode === 'amrap'
           ? (step.circuit ?? []).map(item => item.exercise.title)
           : [step.exercise.title]))].slice(0, 4);

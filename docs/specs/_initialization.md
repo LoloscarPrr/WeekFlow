@@ -1,18 +1,8 @@
-# TLC Initialization Snapshot — WF-UX-004 (2026-11-24)
+# TLC Initialization Snapshot — 25 de diciembre de 2026
 
-## Repository + baseline
-- Repository `LoloscarPrr/WeekFlow` main base `b806926fae7d25f2ef2225c1e03c922dae61d1c1`; branch `feature/wf-ux-004-lottie-completion-pilot`.
-- Technical version `0.5.41`, Expo SDK 57, React Native 0.86; Android package `com.weekflow.app`, permanent release signing and monotonic versionCode from existing build workflow.
-- Relevant source: Blueprint Maestro v4.0 (2026-09-30): Move feedback real and single canonical Weekly schedule; animations may only acknowledge completed user actions, not invent progress; no state duplication.
-- Repository rules: `AGENTS.md` and TLC `.agents/skills/tlc-spec-driven/SKILL.md` read in this session. Relevant specs `WF-UX-002`, `WF-UX-003`, `WF-MOVE-006`, `WF-SEC-002`.
-- User wants Lottie animation in the app, prefers real mobile results, brief feedback, minimal battery use.
-
-## Baseline checks and risks
-- Prior main Quality and Android signed build for `b806926`: **PASS**; security baseline last scan still reports 11 dependency entries; scanning != absence of vulnerabilities.
-- Current `lottie-react-native` not present in package manifest. Expo SDK 57 recommends `~7.3.8` (independently checked); native module requires an Android signed rebuild and testing.
-- Local npm install/registry is unavailable in this runtime; use GitHub Actions to regenerate exact npm lockfile. CI typecheck, regression, Android Metro/export and native release must verify.
-- Physical Redmi 12 5G (battery, reduced-motion option, upgrade in-place) cannot be tested here; mark BLOCKED.
-- Baseline version v0.5.41 remains stable and we will use v0.5.42 for any new APK. No migrations SQLite, Firebase changes, or notification changes.
-
-## Next locked spec
-`WF-UX-004 — Lottie completion microinteractions`, Phase decision NOW. Pilot in Move session-complete and Week ritual-complete, explicit event only, not resumed history, no loop, fallback/reduced-motion and all controls preserved.
+- LoloscarPrr/WeekFlow. main 732b04d74d7530553c66e221d13c2b6317b9f366, base de trabajo 93a2ae8a1907720924bb6f3b3956a7f5be74114e (PR 195 abierta, Quartz, fix/wf-navigation-symbols). Se preservan los símbolos que ya probó el usuario.
+- 0.5.49, Expo SDK 57, com.weekflow.app. Android firmado con clave permanente, código 100000 + número de ejecución. Build de prueba 275 y controles Quality y seguridad de la base en verde. README histórico no determina la versión.
+- Consolidación. El Blueprint Maestro v4, capítulo 9, exige adaptar Move al equipo real, preferencias, duración y feedback. Mantener una agenda semanal, el historial y los controles de seguridad. Se revisaron AGENTS, TLC, WF-MOVE-003/004/005/006/009/013/015, WF-BRAIN-015 y WF-UX-003.
+- Diagnóstico local con Node 24. Adaptación, progresión, clásicos y rutinas estructuradas pasan. Fuerza 30 min, intermedio, hombros y core, sin alcances, círculos ni contracción de pie produce solo seated-knee-lift-core con 315 s en total. El selector de mancuernas guarda un único peso por unidad y lo duplica.
+- Riesgos de regresión en la compatibilidad de perfiles antiguos, selección semanal, sesiones guardadas y sustituciones. Verificar en pruebas y CI. Sin dispositivo Android local para validar la instalación.
+- Siguiente especificación WF-MOVE-016 para la versión 0.5.50.

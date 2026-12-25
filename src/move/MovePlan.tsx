@@ -12,12 +12,15 @@ import {
   MOVE_GOAL_OPTIONS,
   MOVE_INTENSITY_LABELS,
   parseMoveOptionalNumber,
+  hasDumbbellPair,
+  moveEquipmentLabel,
+  moveEquipmentAvailable,
+  type BarbellSetup,
   type MoveEquipmentLoadField,
   type MoveEquipmentToggleField,
   type MoveTrainingStyle,
 } from '@/src/move/adaptation';
 import {
-  exerciseCueForPreferences,
   moveExerciseEquipmentLabel,
   routineExercisePrescription,
   routineStyleLabel,
@@ -67,11 +70,17 @@ function optionLabel<T extends string>(options: { value: T; label: string }[], v
 }
 
 const LOAD_EQUIPMENT: { field: MoveEquipmentLoadField; icon: string; title: string; copy: string; unit: string; min: number; max: number }[] = [
-  { field: 'dumbbellsKg', icon: '🏋️', title: 'Mancuernas', copy: 'Peso por mancuerna', unit: 'kg c/u', min: 0.25, max: 200 },
+  { field: 'dumbbellsKg', icon: '🏋️', title: 'Mancuerna 1', copy: 'Peso de la primera', unit: 'kg', min: 0.25, max: 200 },
+  { field: 'secondDumbbellKg', icon: '🏋️', title: 'Mancuerna 2', copy: 'Si tienes otra', unit: 'kg', min: 0.25, max: 200 },
   { field: 'kettlebellKg', icon: '🔔', title: 'Kettlebell', copy: 'Carga disponible', unit: 'kg', min: 0.25, max: 200 },
   { field: 'barbellKg', icon: '🏋️', title: 'Barra', copy: 'Peso total cargado', unit: 'kg', min: 1, max: 500 },
   { field: 'medicineBallKg', icon: '🏐', title: 'Balón medicinal', copy: 'Carga disponible', unit: 'kg', min: 0.25, max: 100 },
   { field: 'weightedVestKg', icon: '🎽', title: 'Chaleco lastrado', copy: 'Carga del chaleco', unit: 'kg', min: 0.25, max: 100 },
+];
+
+const SETUPS: { value: BarbellSetup; label: string }[] = [
+  { value: 'loose', label: 'Mancuernas sueltas' },
+  { value: 'assembled', label: 'Barra armada' },
 ];
 
 const TOGGLE_EQUIPMENT: { field: MoveEquipmentToggleField; icon: string; title: string }[] = [
@@ -98,9 +107,10 @@ const TRAINING_STYLES: { value: MoveTrainingStyle; label: string; copy: string }
 function equipmentSummary(move: MoveController) {
   const { equipment } = move.preferences;
   const parts: string[] = [];
-  if (equipment.dumbbellsKg) parts.push(`Mancuernas ${equipment.dumbbellsKg} kg`);
-  if (equipment.kettlebellKg) parts.push(`Kettlebell ${equipment.kettlebellKg} kg`);
-  if (equipment.barbellKg) parts.push(`Barra ${equipment.barbellKg} kg`);
+  for (const type of ['dumbbells', 'barbell', 'kettlebell'] as const) {
+    const label = moveEquipmentLabel(type, move.preferences);
+    if (label) parts.push(label);
+  }
   if (equipment.resistanceBand) parts.push('Banda');
   if (equipment.bench) parts.push('Banco');
   if (equipment.pullupBar) parts.push('Dominadas');
@@ -121,6 +131,7 @@ export function MovePlan({ move }: { move: MoveController }) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [equipmentOpen, setEquipmentOpen] = useState(false);
   const {
     duration,
     setDuration,
@@ -140,6 +151,7 @@ export function MovePlan({ move }: { move: MoveController }) {
     setWeightKg,
     setHeightCm,
     setEquipmentLoad,
+    setBarbellSetup,
     toggleEquipment,
     toggleLowImpactOnly,
     toggleFloorAllowed,
@@ -156,7 +168,11 @@ export function MovePlan({ move }: { move: MoveController }) {
 
   const goalLabel = optionLabel(MOVE_GOAL_OPTIONS, preferences.goal);
   const experienceLabel = optionLabel(MOVE_EXPERIENCE_OPTIONS, preferences.experience);
-  const hasCompatibleTarget = !effectivePreferences.targetMuscles.length || compatibleTargetedExercises(effectivePreferences, adaptiveIntensity).length > 0;
+  const setup = preferences.equipment.barbellSetup ?? 'independent';
+  const connected = setup !== 'independent';
+  const missingBar = setup === 'assembled' && !moveEquipmentAvailable('barbell', preferences);
+  const hasCompatibleTarget = !missingBar && !routine.unavailable && (!effectivePreferences.targetMuscles.length
+    || compatibleTargetedExercises(effectivePreferences, adaptiveIntensity).length > 0);
   const todayKey = (() => {
     const today = new Date();
     return [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
@@ -211,7 +227,19 @@ export function MovePlan({ move }: { move: MoveController }) {
               </Pressable>
             ) : null}
 
-            <Text style={styles.sessionSummary}>{optionLabel(MOVE_FOCUS_OPTIONS, preferences.focus)} · {describeTargetMuscles(effectivePreferences.targetMuscles)} · {routineStyleLabel(routine.style)}</Text>
+            <Text style={styles.smallLabel}>Enfoque de hoy</Text>
+            <View style={styles.profileChips}>
+              {MOVE_FOCUS_OPTIONS.map((item) => {
+                const active = preferences.focus === item.value;
+                return (
+                  <Pressable key={item.value} accessibilityRole="radio" accessibilityState={{ checked: active }} style={[styles.profileChip, styles.setupChip, active && styles.profileChipActive]} onPress={() => setFocus(item.value)}>
+                    <Text style={[styles.profileChipText, active && styles.profileChipTextActive]}>{item.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text style={styles.sessionSummary}>{describeTargetMuscles(effectivePreferences.targetMuscles)} · {routineStyleLabel(routine.style)}</Text>
             <Text style={styles.compactLabel}>Tiempo disponible</Text>
             <View style={styles.durationRow}>
               {MOVE_DURATIONS.map((item) => (
@@ -220,9 +248,113 @@ export function MovePlan({ move }: { move: MoveController }) {
                 </Pressable>
               ))}
             </View>
-            {!hasCompatibleTarget ? (
-              <Text style={styles.settingWarning}>No hay ejercicios compatibles con este enfoque y tus restricciones. Revísalos en los ajustes de abajo.</Text>
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: equipmentOpen }}
+              style={styles.disclosureButton} onPress={() => setEquipmentOpen(open => !open)}>
+              <Text style={styles.disclosureTitle}>Equipo de hoy</Text>
+              <Text style={styles.disclosureTitle}>{equipmentOpen ? 'Cerrar' : 'Editar'}</Text>
+            </Pressable>
+            <Text style={styles.kitSummary}>{equipmentSummary(move)}</Text>
+            {equipmentOpen ? (
+              <>
+                <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: connected }}
+                  style={[styles.profileChip, styles.setupChip, connected && styles.profileChipActive]}
+                  onPress={() => setBarbellSetup(connected ? 'independent' : 'loose')}>
+                  <Text style={[styles.profileChipText, connected && styles.profileChipTextActive]}>
+                    {connected ? '✓  ' : '○  '}Armo la barra con las dos mancuernas
+                  </Text>
+                </Pressable>
+                <Text style={styles.kitHint}>{connected
+                  ? 'Anota el peso total de la barra armada, incluido el conector. Elige un montaje por sesión.'
+                  : 'Registra solo el equipo que tienes. Deja en blanco lo que no uses. La barra se considera independiente.'}</Text>
+                <View style={styles.equipmentGrid}>
+                  {LOAD_EQUIPMENT.map((item) => {
+                    const value = preferences.equipment[item.field] ?? null;
+                    const active = typeof value === 'number' && value > 0;
+                    return (
+                      <View key={item.field} style={[styles.equipmentCard, active && styles.equipmentCardActive]}>
+                        <Text style={styles.equipmentTitle}>{item.title}</Text>
+                        <Text style={styles.equipmentCopy}>{item.copy}</Text>
+                        <View style={styles.metricInputWrap}>
+                          <OptionalMetricInput value={value} min={item.min} max={item.max} label={`${item.title} (${item.unit})`} placeholder="Sin equipo" equipment onSave={(next) => setEquipmentLoad(item.field, next)} />
+                          <Text style={styles.metricUnitText}>{item.unit}</Text>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+
+              </>
             ) : null}
+            {connected ? (
+              <View style={styles.profileChips}>
+                {SETUPS.map(item => (
+                  <Pressable key={item.value} accessibilityRole="radio" accessibilityState={{ checked: setup === item.value }}
+                    style={[styles.profileChip, styles.setupChip, setup === item.value && styles.profileChipActive]}
+                    onPress={() => setBarbellSetup(item.value)}>
+                    <Text style={[styles.profileChipText, setup === item.value && styles.profileChipTextActive]}>{item.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+            {setup !== 'assembled' && preferences.equipment.dumbbellsKg && preferences.equipment.secondDumbbellKg
+              && !hasDumbbellPair(preferences.equipment) ? (
+              <Text style={styles.kitHint}>Pesos distintos. Move usará una mancuerna a la vez.</Text>
+            ) : null}
+            {!hasCompatibleTarget ? (
+              <>
+                <Text style={styles.settingWarning}>{missingBar
+                  ? 'Para usar el conector, registra dos mancuernas del mismo peso y el total de la barra en Equipo de hoy.'
+                  : routine.unavailable ?? 'Revisa tu equipo y las restricciones del perfil.'}</Text>
+                <View style={styles.profileChips}>
+                  {effectivePreferences.targetMuscles.length && !missingBar ? (
+                    <Pressable style={[styles.profileChip, styles.setupChip]} onPress={() => setTargetMuscles([])}>
+                      <Text style={styles.recommendUseText}>Usar cuerpo completo</Text>
+                    </Pressable>
+                  ) : null}
+                  <Pressable style={[styles.profileChip, styles.setupChip]} onPress={() => setEquipmentOpen(true)}>
+                    <Text style={styles.recommendUseText}>Editar equipo</Text>
+                  </Pressable>
+                  {!missingBar ? (
+                    <Pressable style={[styles.profileChip, styles.setupChip]} onPress={() => router.push('/move-library')}>
+                      <Text style={styles.recommendUseText}>Revisar descartes</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </>
+            ) : (
+              <>
+                {setup === 'assembled' && !preview.some(ex => ex.equipment?.includes('barbell')) ? (
+                  <Text style={styles.settingWarning}>La barra no entra en esta rutina. Revisa tu nivel, la intensidad de hoy, los músculos y los descartes.</Text>
+                ) : null}
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: previewOpen }} style={styles.previewToggle} onPress={() => setPreviewOpen((open) => !open)}>
+                  <Text style={styles.previewToggleText}>Ver rutina · {preview.length} ejercicios{routine.style === 'series' ? ` · ${routine.steps.length} series` : ''}</Text>
+                  <Text style={styles.disclosureArrow}>{previewOpen ? '−' : '+'}</Text>
+                </Pressable>
+                {previewOpen ? (
+                <View style={styles.libraryCard}>
+                  {preview.map((exercise, index) => {
+                    const equipment = moveExerciseEquipmentLabel(exercise, preferences);
+                    return (
+                      <View key={exercise.id} style={[styles.libraryRow, index === preview.length - 1 && styles.libraryRowLast]}>
+                        <Text style={styles.libraryIcon}>{exercise.icon}</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.libraryTitle}>{exercise.title}</Text>
+                          {equipment ? <Text style={styles.equipmentBadge}>{equipment}</Text> : null}
+                          {routineExercisePrescription(routine, exercise.id) ? (
+                            <Text style={styles.prescriptionBadge}>{routineExercisePrescription(routine, exercise.id)}</Text>
+                          ) : null}
+                          <Text style={styles.libraryCopy}>{exercise.cue}</Text>
+                        </View>
+                      </View>
+                    );
+                  })}
+                  <Text style={styles.libraryNote}>{routineStyleLabel(routine.style)} · {routineSummary(routine)}</Text>
+                </View>
+                ) : null}
+                <Text style={styles.kitHint}>{Math.round(routine.totalSeconds / 60)} min estimados, incluidos los descansos.
+                  {routine.style === 'series' ? ' Tú marcas el fin de cada serie.' : ''}</Text>
+              </>
+            )}
             <Pressable accessibilityRole="button" accessibilityState={{ disabled: !hasCompatibleTarget }} disabled={!hasCompatibleTarget} style={[styles.primaryButton, !hasCompatibleTarget && styles.disabled]} onPress={startSession}>
               <Text style={styles.primaryButtonText}>Empezar sesión guiada</Text>
             </Pressable>
@@ -289,25 +421,7 @@ export function MovePlan({ move }: { move: MoveController }) {
                   </View>
                 </View>
 
-                <Text style={styles.smallLabel}>Equipo habitual</Text>
-                <View style={styles.equipmentGrid}>
-                  {LOAD_EQUIPMENT.map((item) => {
-                    const value = preferences.equipment[item.field];
-                    const active = typeof value === 'number' && value > 0;
-                    return (
-                      <View key={item.field} style={[styles.equipmentCard, active && styles.equipmentCardActive]}>
-                        <Text style={styles.equipmentIcon}>{item.icon}</Text>
-                        <Text style={styles.equipmentTitle}>{item.title}</Text>
-                        <Text style={styles.equipmentCopy}>{item.copy}</Text>
-                        <View style={styles.metricInputWrap}>
-                          <OptionalMetricInput value={value} min={item.min} max={item.max} label={`${item.title} (${item.unit})`} placeholder="Sin equipo" equipment onSave={(next) => setEquipmentLoad(item.field, next)} />
-                          <Text style={styles.metricUnitText}>{item.unit}</Text>
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
-
+                <Text style={styles.smallLabel}>Otros equipos y apoyos</Text>
                 <View style={styles.profileChips}>
                   {TOGGLE_EQUIPMENT.map((item) => {
                     const active = preferences.equipment[item.field];
@@ -359,18 +473,6 @@ export function MovePlan({ move }: { move: MoveController }) {
               <Text style={styles.recommendUseText}>Biblioteca de ejercicios</Text>
             </Pressable>
 
-            <Text style={styles.smallLabel}>Enfoque de hoy</Text>
-            <View style={styles.profileChips}>
-              {MOVE_FOCUS_OPTIONS.map((item) => {
-                const active = preferences.focus === item.value;
-                return (
-                  <Pressable key={item.value} style={[styles.profileChip, active && styles.profileChipActive]} onPress={() => setFocus(item.value)}>
-                    <Text style={[styles.profileChipText, active && styles.profileChipTextActive]}>{item.icon} {item.label}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
             <Text style={styles.smallLabel}>Músculos de la sesión · {describeTargetMuscles(effectivePreferences.targetMuscles)}</Text>
             {preparedWeekly ? <Text style={styles.preferenceCopy}>Enfoque temporal del plan semanal. No modifica tu perfil general hasta que elijas otros músculos para una sesión libre.</Text> : null}
             <View style={styles.profileChips}>
@@ -398,7 +500,7 @@ export function MovePlan({ move }: { move: MoveController }) {
               })}
             </View>
             {!hasCompatibleTarget ? (
-              <Text style={styles.preferenceCopy}>No hay ejercicios compatibles con el equipo y las restricciones actuales. Revisa el perfil antes de empezar.</Text>
+              <Text style={styles.preferenceCopy}>Revisa el equipo y los músculos elegidos para completar la sesión.</Text>
             ) : null}
 
             <Text style={styles.smallLabel}>Formato de sesión</Text>
@@ -422,34 +524,7 @@ export function MovePlan({ move }: { move: MoveController }) {
             ) : null}
           </View>
 
-          <Pressable accessibilityRole="button" accessibilityState={{ expanded: previewOpen }} style={styles.previewToggle} onPress={() => setPreviewOpen((open) => !open)}>
-            <Text style={styles.previewToggleText}>Vista previa · {preview.length} ejercicios de muestra</Text>
-            <Text style={styles.disclosureArrow}>{previewOpen ? '−' : '+'}</Text>
-          </Pressable>
-          {previewOpen ? (
-            <>
 
-          <View style={styles.libraryCard}>
-            {preview.map((exercise, index) => {
-              const equipment = moveExerciseEquipmentLabel(exercise, preferences);
-              return (
-                <View key={exercise.id} style={[styles.libraryRow, index === preview.length - 1 && styles.libraryRowLast]}>
-                  <Text style={styles.libraryIcon}>{exercise.icon}</Text>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.libraryTitle}>{exercise.title}</Text>
-                    {equipment ? <Text style={styles.equipmentBadge}>{equipment}</Text> : null}
-                    {routineExercisePrescription(routine, exercise.id) ? (
-                      <Text style={styles.prescriptionBadge}>{routineExercisePrescription(routine, exercise.id)}</Text>
-                    ) : null}
-                    <Text style={styles.libraryCopy}>{exerciseCueForPreferences(exercise, preferences)}</Text>
-                  </View>
-                </View>
-              );
-            })}
-            <Text style={styles.libraryNote}>{routineStyleLabel(routine.style)} · {routineSummary(routine)}</Text>
-          </View> 
-            </>
-          ) : null}
         </>
       ) : null}
 
