@@ -284,6 +284,48 @@ assert.equal(undoCoreRestore(store,true),'undone');
 console.log('Ten wellness backup validation and transaction scope tests passed (mock native database).');
 
 rows.clear();
+// Exercise the actual persisted shape. DEFAULT_MOVE_PREFERENCES alone is legacy.
+const moveKey = 'move-preferences';
+const legacyKit = { ...adaptation.DEFAULT_MOVE_PREFERENCES,
+  equipment:{ ...adaptation.DEFAULT_MOVE_PREFERENCES.equipment, dumbbellsKg:7 } };
+const modernKit = (patch={}) => adaptation.sanitizeMovePreferences({
+  ...legacyKit, focus:'fuerza', experience:'avanzado', excludedExerciseIds:['standing-core-brace','reach'],
+  equipment:{ dumbbellsKg:7, secondDumbbellKg:7, barbellSetup:'assembled', barbellKg:15, kettlebellKg:8, ...patch },
+});
+const moveArchive = value => format.createLocalBackup([{key:moveKey,value}],now);
+for (const scope of ['wellness','combined']) {
+  for (const value of [legacyKit, adaptation.sanitizeMovePreferences({}), modernKit(),
+      modernKit({barbellSetup:'loose',secondDumbbellKg:6.25}),
+      modernKit({barbellSetup:'independent',secondDumbbellKg:null}),modernKit({barbellKg:null})]) {
+    rows.clear();
+    store.write(moveKey,legacyKit);
+    const before = store.readRaw(moveKey);
+    const op = prepareCoreRestore(moveArchive(value),scope,store,now);
+    assert.equal(op.apply(false,now),'cancelled');
+    assert.equal(store.readRaw(moveKey),before);
+    assert.equal(op.apply(true,now),'applied');
+    assert.equal(store.readRaw(moveKey),JSON.stringify(value));
+    assert.equal(undoCoreRestore(store,true),'undone');
+    assert.equal(store.readRaw(moveKey),before);
+  }
+  for (const patch of [{secondDumbbellKg:-1},{secondDumbbellKg:0.1},{secondDumbbellKg:201},
+      {secondDumbbellKg:5.555},{secondDumbbellKg:'7'},{barbellSetup:'both'},{barbellSetup:null},{extra:1}]) {
+    const invalidKit=modernKit();
+    Object.assign(invalidKit.equipment,patch);
+    assert.throws(()=>prepareCoreRestore(moveArchive(invalidKit),scope,store,now),/not eligible/);
+    assert.equal(store.readRaw(moveKey),JSON.stringify(legacyKit));
+    assert.equal(store.readRaw(RESTORE_CHECKPOINT_KEY),null);
+  }
+  const incomplete = modernKit();
+  delete incomplete.equipment.secondDumbbellKg;
+  assert.throws(()=>prepareCoreRestore(moveArchive(incomplete),scope,store,now),/not eligible/);
+  const stale = prepareCoreRestore(moveArchive(modernKit()),scope,store,now);
+  store.write(moveKey,modernKit({barbellSetup:'loose'}));
+  assert.equal(stale.apply(true,now),'conflict');
+  assert.equal(store.read(moveKey).equipment.barbellSetup,'loose');
+}
+rows.clear();
+console.log('Move legacy and current equipment restore, undo and rejection tests passed.');
 const currentPlanKey='brain-confirmed-weekly-plan-v1';
 const nextPlanKey='brain-confirmed-weekly-plan-next-v1';
 const dayKey='day-live-state';
@@ -416,7 +458,10 @@ const foodPrepApi = load('src/food/prep.ts', name => {
   if (name === './recommendations') return {};
   throw Error('unexpected import ' + name);
 });
+const moveCatalog = load('src/move/exerciseCatalog.ts', name => { throw Error('unexpected import '+name); });
 const foodPersistence = load('src/state/persistence.ts', name => {
+  if (name.endsWith('/move/adaptation')) return adaptation;
+  if (name.endsWith('/move/exerciseCatalog')) return moveCatalog;
   if (name.endsWith('/SQLiteStateStore')) return { sqliteStateStore: store };
   if (name.endsWith('/food/prep')) return foodPrepApi;
   if (name.endsWith('/food/pantry')) return pantry;
@@ -426,6 +471,37 @@ const foodPersistence = load('src/state/persistence.ts', name => {
   return {};
 });
 rows.clear();
+const {editMovePreferences,loadMovePreferences} = foodPersistence;
+const changeKg = (field,kg) => editMovePreferences(current => ({
+  ...current, equipment:{ ...current.equipment, [field]:kg },
+}));
+assert.equal(changeKg('dumbbellsKg',7).status,'saved');
+assert.equal(loadMovePreferences().equipment.secondDumbbellKg,null,'one input on a fresh profile does not create another weight');
+assert.equal(changeKg('secondDumbbellKg',7).status,'saved');
+assert.equal(changeKg('secondDumbbellKg',7).status,'unchanged');
+editMovePreferences(current=>({...current,excludedExerciseIds:[...current.excludedExerciseIds,'reach']}));
+editMovePreferences(current=>({...current,excludedExerciseIds:[...current.excludedExerciseIds,'shoulders']}));
+changeKg('kettlebellKg',8);
+assert.equal(loadMovePreferences().excludedExerciseIds.join(','),'reach,shoulders');
+assert.equal(loadMovePreferences().equipment.dumbbellsKg,7);
+assert.equal(loadMovePreferences().equipment.secondDumbbellKg,7);
+assert.equal(loadMovePreferences().equipment.kettlebellKg,8);
+assert.equal(wellness.validWellnessRecord(moveKey,loadMovePreferences()),true);
+const goodProfile = store.readRaw(moveKey);
+failKey=moveKey;
+assert.throws(()=>changeKg('dumbbellsKg',4),/simulated write failure/);
+failKey=null;
+assert.equal(store.readRaw(moveKey),goodProfile,'rollback retains last confirmed preferences');
+const concurrent = editMovePreferences(current => {
+  store.write(moveKey,modernKit({barbellSetup:'loose'}));
+  return {...current,goal:'bienestar'};
+});
+assert.equal(concurrent.status,'conflict');
+assert.equal(concurrent.preferences.equipment.barbellSetup,'loose');
+assert.equal(loadMovePreferences().equipment.barbellSetup,'loose');
+assert.equal(loadMovePreferences().excludedExerciseIds.join(','),'standing-core-brace,reach');
+rows.clear();
+console.log('Move preferences sequential edits, persistence, write rollback and conflict checks passed.');
 const eatenAt = new Date(2026, 11, 3, 20, 0);
 store.write('food-prepared', [foodPrepApi.createPreparedMeal({ id:'rice', title:'Arroz', icon:'🍚' }, 2, eatenAt, 'prep-test')]);
 store.write('food-history', []);

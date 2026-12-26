@@ -7,6 +7,7 @@ import {
   hasDumbbellPair,
   moveEquipmentAvailable,
   moveEquipmentLabel,
+  type MoveEquipmentType,
   type MoveIntensity,
   type MovePreferences,
   type MoveResolvedTrainingStyle,
@@ -115,22 +116,33 @@ function intensityCompatible(exercise: MoveExercise, intensity: MoveIntensity) {
   return MOVE_INTENSITY_RANK[intensity] >= MOVE_INTENSITY_RANK[exercise.minIntensity];
 }
 
+// A single source of truth for both the generator and the reason shown by the library.
+// Return one blocking prerequisite, without allocating translated UI text while ranking.
+export function moveExerciseBlock(
+  exercise: MoveExercise,
+  preferences: MovePreferences,
+  intensity: MoveIntensity,
+): MoveEquipmentType | 'pair' | 'independent-bar' | 'floor' | 'chair' | 'area' | 'impact' | 'experience' | 'intensity' | null {
+  const missing = exercise.equipment?.find(item => !moveEquipmentAvailable(item, preferences));
+  if (missing) return missing;
+  if (exercise.equipment?.includes('dumbbells') && !exercise.singleDumbbell && !hasDumbbellPair(preferences.equipment)) return 'pair';
+  if (preferences.equipment.barbellSetup === 'assembled'
+    && ['barbell-back-squat', 'barbell-bench-press', 'barbell-close-grip-press'].includes(exercise.id)) return 'independent-bar';
+  if (exercise.needs === 'floor' && !preferences.floorAllowed) return 'floor';
+  if (exercise.needs === 'chair' && !preferences.chairAvailable) return 'chair';
+  if (exercise.areas.some(area => preferences.avoidAreas.includes(area))) return 'area';
+  if (preferences.lowImpactOnly && exercise.impact !== 'low') return 'impact';
+  if (!experienceCompatible(exercise, preferences)) return 'experience';
+  if (!intensityCompatible(exercise, intensity)) return 'intensity';
+  return null;
+}
+
 export function moveExerciseProfileCompatible(
   exercise: MoveExercise,
   preferences: MovePreferences,
   intensity: MoveIntensity = 'moderada',
 ) {
-  if (exercise.equipment?.includes('dumbbells') && !exercise.singleDumbbell && !hasDumbbellPair(preferences.equipment)) return false;
-  if (preferences.equipment.barbellSetup === 'assembled'
-    && ['barbell-back-squat', 'barbell-bench-press', 'barbell-close-grip-press'].includes(exercise.id)) return false;
-  if (exercise.needs === 'floor' && !preferences.floorAllowed) return false;
-  if (exercise.needs === 'chair' && !preferences.chairAvailable) return false;
-  if (exercise.areas.some((area) => preferences.avoidAreas.includes(area))) return false;
-  if (preferences.lowImpactOnly && exercise.impact !== 'low') return false;
-  if (!experienceCompatible(exercise, preferences)) return false;
-  if (!intensityCompatible(exercise, intensity)) return false;
-  if ((exercise.equipment ?? []).some((item) => !moveEquipmentAvailable(item, preferences))) return false;
-  return true;
+  return moveExerciseBlock(exercise, preferences, intensity) === null;
 }
 
 export function moveExerciseSelectionEligible(exercise: MoveExercise, preferences: MovePreferences) {

@@ -6,6 +6,8 @@ import { MOVE_EXERCISE_BY_ID as catalog, MOVE_EXERCISE_LIBRARY } from '../src/mo
 import {
   alternateExercise, moveExerciseCompatible, moveExerciseEquipmentLabel, routineExercises, routineForDuration,
 } from '../src/move/library';
+import { moveBlockMessage } from '../src/move/compatibilityCopy';
+import { moveExerciseProfileCompatible, moveExerciseSelectionEligible } from '../src/move/library';
 import { isStrengthMovement } from '../src/move/strength';
 
 function check(value: unknown, message: string) { if (!value) throw Error(message); }
@@ -81,3 +83,33 @@ for (const trainingStyle of ['series', 'intervalos', 'amrap'] as const) {
 const gentle = routineForDuration(30, profile('loose'), 'suave', { lastFeedback: 'Difícil' });
 check(gentle.steps.length < 14 && gentle.totalSeconds === 1800, 'less work and more recovery after hard feedback');
 console.log('Move convertible equipment and strength regression tests passed.');
+
+// The user's independent bar is already registered. Explain the actual blocker.
+const noLevel = sanitizeMovePreferences({ focus: 'fuerza', equipment: { barbellKg: 11, kettlebellKg: 8 } });
+const deadlift = catalog['barbell-deadlift'];
+const why = moveBlockMessage(deadlift, noLevel, 'moderada') ?? '';
+check(why.includes('Intermedio') && why.includes('sin definir') && !why.includes('Falta'), 'do not ask for a registered bar');
+check(moveBlockMessage(deadlift, independent, 'suave')?.includes('Moderada'), 'today is softer than the exercise minimum');
+check(moveExerciseSelectionEligible(deadlift, independent), 'a temporary daily limit does not prevent editing a preference');
+check(!moveBlockMessage(deadlift, independent, 'moderada'), 'qualified user can use the bar');
+check(moveBlockMessage(deadlift, profile('loose'), 'alta')?.includes('sueltas'), 'linked bar not mounted');
+check(moveBlockMessage(catalog['db-row'], profile('assembled'), 'alta')?.includes('armada'), 'kit already in use');
+check(moveBlockMessage(catalog['db-row'], unequal, 'alta')?.includes('mismo peso'), 'pair mismatch');
+check(moveBlockMessage(catalog['db-floor-press'], independent, 'alta')?.includes('suelo'), 'floor required');
+check(moveBlockMessage(catalog['barbell-bench-press'], independent, 'alta')?.includes('Banco'), 'name the missing accessory');
+check(moveBlockMessage(deadlift, { ...independent, avoidAreas:['lowerBack'] }, 'alta')?.includes('Espalda baja'), 'area veto');
+const libraryProfiles: MovePreferences[] = [noLevel, independent, one, unequal, secondOnly, profile('loose'),
+  profile('assembled'), { ...independent, lowImpactOnly:true, chairAvailable:false, avoidAreas:['wrists','knees'] }];
+for (const prefs of libraryProfiles) {
+  for (const intensity of ['recuperacion','suave','moderada','alta'] as const) {
+    for (const movement of MOVE_EXERCISE_LIBRARY) {
+      const message = moveBlockMessage(movement, prefs, intensity);
+      const allowedByProfile = moveExerciseProfileCompatible(movement, prefs, intensity);
+      check((message === null) === allowedByProfile, 'message mirrors the engine for ' + movement.id);
+      check(!message?.includes('undefined'), 'all blocker labels are defined');
+      check(moveExerciseCompatible(movement,prefs,intensity) ===
+        (allowedByProfile && !prefs.excludedExerciseIds.includes(movement.id)), 'discards are independent of profile restrictions');
+    }
+  }
+}
+console.log('Move library lock reasons and user selection checks passed.');

@@ -188,6 +188,23 @@ export function saveMovePreferences(preferences: MovePreferences) {
   sqliteStateStore.write(MOVE_PREFERENCES_KEY, normalizeMovePreferences(preferences));
 }
 
+// Commit only the field(s) the user changed. An input blur and a chip tap can
+// arrive before React renders the previous edit, or after another screen saved.
+export function editMovePreferences(edit: (current: MovePreferences) => MovePreferences) {
+  const key = MOVE_PREFERENCES_KEY;
+  const raw = sqliteStateStore.readRaw(key);
+  const current = normalizeMovePreferences(raw === null ? DEFAULT_MOVE_PREFERENCES : JSON.parse(raw));
+  const next = normalizeMovePreferences(edit(current));
+  const encoded = JSON.stringify(next);
+  if (encoded === raw) return { status: 'unchanged' as const, preferences: next };
+  const applied = sqliteStateStore.compareAndSwapRawBatch([{ key, raw }], [{ key, raw: encoded }]);
+  const saved = sqliteStateStore.readRaw(key);
+  if (!applied || saved !== encoded) {
+    return { status: 'conflict' as const, preferences: normalizeMovePreferences(saved === null ? null : JSON.parse(saved)) };
+  }
+  return { status: 'saved' as const, preferences: next };
+}
+
 // Brain: energía + objetivo Move se confirman o deshacen juntos; no hay
 // estado duplicado, se guardan los mismos dos registros canónicos.
 export function saveAssistantEnergyMove(dayState: PersistedDayState, preferences: MovePreferences) {

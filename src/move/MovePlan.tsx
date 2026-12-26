@@ -36,7 +36,7 @@ function OptionalMetricInput({ value, min, max, label, placeholder, onSave, equi
   max: number;
   label: string;
   placeholder: string;
-  onSave: (next: number | null) => void;
+  onSave: (next: number | null) => boolean;
   equipment?: boolean;
 }) {
   const [draft, setDraft] = useState(value === null ? '' : String(value));
@@ -58,8 +58,9 @@ function OptionalMetricInput({ value, min, max, label, placeholder, onSave, equi
           Alert.alert('Valor no válido', `${label}: escribe un número entre ${min} y ${max}, con hasta dos decimales. Conservamos el valor anterior.`);
           return;
         }
-        setDraft(parsed.value === null ? '' : String(parsed.value));
-        if (parsed.value !== value) onSave(parsed.value);
+        const committed = parsed.value === value || onSave(parsed.value);
+        const shown = committed ? parsed.value : value;
+        setDraft(shown === null ? '' : String(shown));
       }}
     />
   );
@@ -256,6 +257,7 @@ export function MovePlan({ move }: { move: MoveController }) {
             <Text style={styles.kitSummary}>{equipmentSummary(move)}</Text>
             {equipmentOpen ? (
               <>
+                <Text style={styles.kitHint}>Al terminar de escribir cada peso, pulsa Listo para guardarlo.</Text>
                 <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: connected }}
                   style={[styles.profileChip, styles.setupChip, connected && styles.profileChipActive]}
                   onPress={() => setBarbellSetup(connected ? 'independent' : 'loose')}>

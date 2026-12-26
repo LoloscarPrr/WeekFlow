@@ -1,8 +1,10 @@
-# TLC Initialization Snapshot — 25 de diciembre de 2026
+# TLC Initialization Snapshot — 26 de diciembre de 2026
 
-- LoloscarPrr/WeekFlow. main 732b04d74d7530553c66e221d13c2b6317b9f366, base de trabajo 93a2ae8a1907720924bb6f3b3956a7f5be74114e (PR 195 abierta, Quartz, fix/wf-navigation-symbols). Se preservan los símbolos que ya probó el usuario.
-- 0.5.49, Expo SDK 57, com.weekflow.app. Android firmado con clave permanente, código 100000 + número de ejecución. Build de prueba 275 y controles Quality y seguridad de la base en verde. README histórico no determina la versión.
-- Consolidación. El Blueprint Maestro v4, capítulo 9, exige adaptar Move al equipo real, preferencias, duración y feedback. Mantener una agenda semanal, el historial y los controles de seguridad. Se revisaron AGENTS, TLC, WF-MOVE-003/004/005/006/009/013/015, WF-BRAIN-015 y WF-UX-003.
-- Diagnóstico local con Node 24. Adaptación, progresión, clásicos y rutinas estructuradas pasan. Fuerza 30 min, intermedio, hombros y core, sin alcances, círculos ni contracción de pie produce solo seated-knee-lift-core con 315 s en total. El selector de mancuernas guarda un único peso por unidad y lo duplica.
-- Riesgos de regresión en la compatibilidad de perfiles antiguos, selección semanal, sesiones guardadas y sustituciones. Verificar en pruebas y CI. Sin dispositivo Android local para validar la instalación.
-- Siguiente especificación WF-MOVE-016 para la versión 0.5.50.
+- Proyecto LoloscarPrr/WeekFlow. main en 732b04d74d7530553c66e221d13c2b6317b9f366. Auditar el producto probado de la PR 196 (feature/wf-move-016-fuerza, 86b7e335763d9390d5be066a47e86405a1daed36, incluye la 195). La PR 193 de pausa en segundo plano sigue abierta en otra línea. No asumirla instalada.
+- WeekFlow Alpha 0.5.50. Expo SDK 57, Android com.weekflow.app. La compilación firmada de prueba 277 tiene versionCode 100277. Se mantienen versión de producto, dependencias, esquema SQLite y firma.
+- Contexto. AGENTS.md y TLC revisados. Blueprint Maestro v4 capítulos 9, 18 y 19. Consolidación de Move, experiencia de uso y fiabilidad antes de expandir módulos. La configuración y los descartes deben persistir y permitir explicar qué movimientos puede proponer el entrenador.
+- Reglas vigentes WF-UX-AUD-001/002, WF-UX-003, WF-MOVE-003/004/005/010/011/016, WF-QA-001 y WF-DATA-001B3C. La app ya permite preparar restauraciones combinadas. El estado de compilación en la PR 196 es posterior al apunte inicial de WF-MOVE-016.
+- PASS de base. Quality 580, Security baseline 93, Security triage 55 y Android 277. Nueve suites locales en Node 24 sobre generación, equipo, clásicos, rotación, planificación, progresión, selección de sesiones y Jardín.
+- FAIL de base. Exportar y volver a leer las preferencias normalizadas de 0.5.50 provoca rechazo en prepareCoreRestore, tanto en bienestar como en combinado. El perfil anterior sí pasa. El validador estricto desconoce dos campos. La biblioteca confunde nivel con falta de barra y no confirma los descartes. Los componentes que editan una copia entera pueden reponer valores viejos.
+- Límites. Se usa un checkout parcial cotejado con GitHub. Sin acceso local al teléfono. Prueba de actualización, teclado real, captura de guardado y restauración Android UNAVAILABLE. Solo datos sintéticos en ensayos de restauración.
+- Siguiente alcance WF-MOVE-017. Conservación y explicación de las preferencias de Move.
