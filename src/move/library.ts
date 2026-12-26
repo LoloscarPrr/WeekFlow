@@ -551,6 +551,9 @@ function seriesRoutine(
       return exercise ? { item, exercise } : null;
     })
     .filter((item): item is { item: TrainerSetTemplateItem; exercise: MoveExercise } => Boolean(item))
+    // A progression may map two source movements to the same exercise.
+    // Count distinct movements, not template rows, before accepting a workout.
+    .filter((entry, index, all) => all.findIndex(candidate => candidate.exercise.id === entry.exercise.id) === index)
     .slice(0, exerciseLimit);
 
   if (items.length < 2) return null;
