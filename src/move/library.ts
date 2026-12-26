@@ -651,7 +651,11 @@ function extendStructuredRoutine(
   progression: MoveProgressionContext,
 ): MoveRoutine {
   const missingSeconds = targetMinutes * 60 - routine.totalSeconds;
-  if (targetMinutes <= 30 || missingSeconds <= 0) return routine;
+  // Do not pad an already long workout or pretend that its target is its duration.
+  if (missingSeconds <= 0) return routine;
+  // Preserve short historical sessions. New 30-minute structured sessions can
+  // use the same extension mechanism as 45/60-minute workouts.
+  if (targetMinutes < 30) return routine;
 
   const count = Math.max(1, Math.ceil(missingSeconds / 180));
   const restSec = intensity === 'suave' ? 20 : 10;
