@@ -36,6 +36,7 @@ export function MovePlayer({ move }: { move: MoveController }) {
 
   const resting = runtime.phase === 'rest';
   const isSet = stepDefinition.mode === 'set';
+  const inSeconds = stepDefinition.repsLabel?.endsWith(' s');
   const isAmrap = stepDefinition.mode === 'amrap';
   const upcoming = resting
     ? getMoveNextStepPreview(routine.steps, currentStepIndex, preferences, runtime.exerciseOverrides)
@@ -78,7 +79,7 @@ export function MovePlayer({ move }: { move: MoveController }) {
             {equipment ? <Text style={styles.equipmentBadge}>{equipment}</Text> : null}
             {!resting && isSet ? (
               <Text style={styles.prescriptionBadge}>
-                Serie {stepDefinition.setNumber}/{stepDefinition.setCount} · {stepDefinition.repsLabel} reps
+                Serie {stepDefinition.setNumber}/{stepDefinition.setCount} · {stepDefinition.repsLabel}{inSeconds ? '' : ' reps'}
               </Text>
             ) : null}
           </View>
@@ -140,7 +141,7 @@ export function MovePlayer({ move }: { move: MoveController }) {
             <View style={styles.repsBlock}>
               <Text style={styles.timerLabel}>OBJETIVO DE ESTA SERIE</Text>
               <Text style={styles.repsValue}>{stepDefinition.repsLabel}</Text>
-              <Text style={styles.repsUnit}>repeticiones</Text>
+              <Text style={styles.repsUnit}>{inSeconds ? 'tiempo de trabajo' : 'repeticiones'}</Text>
             </View>
           )}
 

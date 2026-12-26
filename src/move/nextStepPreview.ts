@@ -51,7 +51,7 @@ export function getMoveNextStepPreview(
   return {
     title: exercise.title,
     detail: next.mode === 'set'
-      ? `Serie ${next.setNumber ?? 1} de ${next.setCount ?? 1} · ${next.repsLabel ?? '—'} repeticiones`
+      ? `Serie ${next.setNumber ?? 1} de ${next.setCount ?? 1} · ${next.repsLabel ?? '—'}${next.repsLabel?.endsWith(' s') ? '' : ' repeticiones'}`
       : `Trabajo · ${formatUpcomingDuration(next.durationSec)}`,
     instruction: exercise.cue,
     equipment: moveExerciseEquipmentLabel(exercise, preferences),

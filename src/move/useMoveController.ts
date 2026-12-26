@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { Alert } from 'react-native';
 import { availableConfirmedMoveSlots, matchesPreparedMoveSlot } from '@/src/move/confirmedPlanSelection';
@@ -12,7 +12,6 @@ import {
   loadWeekState,
   localDateKey,
   saveMoveCheckpoint,
-  saveMovePreferences,
   saveMoveSession,
   shiftForDate,
   type ActiveMoveSession,
@@ -22,7 +21,7 @@ import {
   moveRecommendationCopy,
   recommendMoveIntensity,
   recommendMoveMinutes,
-  sanitizeMovePreferences,
+  type BarbellSetup,
   type MoveAvoidArea,
   type MoveExperience,
   type MoveFocus,
@@ -32,8 +31,9 @@ import {
   type MoveEquipmentToggleField,
   type MoveTrainingStyle,
 } from '@/src/move/adaptation';
-import { alternateExercise, compatibleTargetedExercises, exerciseById, previewForDuration, routineForDuration } from '@/src/move/library';
+import { alternateExercise, compatibleTargetedExercises, exerciseById, IDLE_MOVE_STEP, routineExercises, routineForDuration } from '@/src/move/library';
 import { sanitizeTargetMuscles, type MoveMuscleGroup } from '@/src/move/muscles';
+import { useMovePreferenceEdits } from './MovePreferenceEdits';
 import { nextMoveClockDelayMs } from '@/src/move/clock';
 import { loadConfirmedWeeklyPlan } from '@/src/brain/weeklyPlanPersistence';
 import type { WeeklyMoveSlot } from '@/src/brain/weeklyPlanner';
@@ -176,16 +176,13 @@ export function useMoveController() {
     () => savedRoutine ?? routineForDuration(sessionDuration, routinePreferences, sessionIntensity, progressionContext),
     [savedRoutine, progressionContext, routinePreferences, sessionDuration, sessionIntensity],
   );
-  const preview = useMemo(
-    () => previewForDuration(duration, effectivePreferences, adaptiveIntensity, progressionContext),
-    [adaptiveIntensity, duration, effectivePreferences, progressionContext],
-  );
+  const preview = useMemo(() => routineExercises(routine), [routine]);
   const doneToday = useMemo(
     () => Boolean(lastRecord && localDateKey(new Date(lastRecord.finishedAt)) === localDay),
     [lastRecord, localDay],
   );
   const currentStepIndex = Math.max(0, Math.min(savedRoutine ? activeSession?.step ?? 0 : 0, routine.steps.length - 1));
-  const stepDefinition = routine.steps[currentStepIndex];
+  const stepDefinition = routine.steps[currentStepIndex] ?? IDLE_MOVE_STEP;
   const currentExercise = exerciseById(runtime?.exerciseOverrides[String(currentStepIndex)], stepDefinition.exercise);
 
   const refreshMove = useCallback(() => {
@@ -246,17 +243,24 @@ export function useMoveController() {
       ? Math.min(100, Math.round((sessionElapsedSeconds / routine.totalSeconds) * 100))
       : 0;
 
-  function updatePreferences(next: MovePreferences) {
-    const sanitized = sanitizeMovePreferences(next);
-    saveMovePreferences(sanitized);
-    setPreferences(sanitized);
-  }
+  const { updatePreferences, savedNotice } = useMovePreferenceEdits(setPreferences);
 
-  function setTargetMuscles(next: MoveMuscleGroup[]) {
-    // Cambiar el objetivo durante una sesión alteraría los pasos del reproductor.
+  // Only the first edit of a prepared workout starts from its weekly targets.
+  // Further taps must read the last saved selection, even before the next render.
+  const editedSlot = useRef<WeeklyMoveSlot | null>(null);
+  function setTargetMuscles(next: MoveMuscleGroup[] | MoveMuscleGroup) {
     if (activeSession) return;
-    setPreparedWeekly(null);
-    updatePreferences({ ...preferences, targetMuscles: sanitizeTargetMuscles(next) });
+    const planned = preparedWeekly !== editedSlot.current ? preparedWeekly?.targetMuscles : undefined;
+    const saved = updatePreferences(current => {
+      const selected = planned ?? current.targetMuscles;
+      const targets = Array.isArray(next) ? next
+        : selected.includes(next) ? selected.filter(item => item !== next) : [...selected, next];
+      return { ...current, targetMuscles: sanitizeTargetMuscles(targets) };
+    });
+    if (saved) {
+      editedSlot.current = preparedWeekly;
+      setPreparedWeekly(null);
+    }
   }
 
   function prepareWeeklySession(slot: WeeklyMoveSlot) {
@@ -270,6 +274,7 @@ export function useMoveController() {
       return false;
     }
     // Legacy plans may not carry typed targets; retain existing preference.
+    editedSlot.current = null;
     setPreparedWeekly(saved);
     setDuration(saved.durationMin);
     setExtraOpen(true);
@@ -284,75 +289,82 @@ export function useMoveController() {
 
   function setWeeklyTargetSessions(value: number) {
     if (activeSession || !Number.isInteger(value) || value < 0 || value > 5) return;
-    updatePreferences({ ...preferences, weeklyTargetSessions: value });
+    updatePreferences(current => ({ ...current, weeklyTargetSessions: value }));
   }
 
   function setPreferredSessionMinutes(value: 30 | 45 | 60) {
     if (activeSession) return;
-    updatePreferences({ ...preferences, preferredSessionMinutes: value });
+    updatePreferences(current => ({ ...current, preferredSessionMinutes: value }));
   }
 
   function setFocus(focus: MoveFocus) {
-    updatePreferences({ ...preferences, focus });
+    updatePreferences(current => ({ ...current, focus }));
   }
 
   function setExperience(experience: MoveExperience) {
-    updatePreferences({ ...preferences, experience });
+    updatePreferences(current => ({ ...current, experience }));
   }
 
   function setGoal(goal: MoveGoal) {
-    updatePreferences({ ...preferences, goal });
+    updatePreferences(current => ({ ...current, goal }));
   }
 
   function setTrainingStyle(trainingStyle: MoveTrainingStyle) {
-    updatePreferences({ ...preferences, trainingStyle });
+    updatePreferences(current => ({ ...current, trainingStyle }));
   }
 
   function setWeightKg(weightKg: number | null) {
-    updatePreferences({ ...preferences, weightKg });
+    return updatePreferences(current => ({ ...current, weightKg }));
   }
 
   function setHeightCm(heightCm: number | null) {
-    updatePreferences({ ...preferences, heightCm });
+    return updatePreferences(current => ({ ...current, heightCm }));
   }
 
   function setDumbbellsKg(dumbbellsKg: number | null) {
-    updatePreferences({ ...preferences, equipment: { ...preferences.equipment, dumbbellsKg } });
+    return setEquipmentLoad('dumbbellsKg', dumbbellsKg);
   }
 
   function setKettlebellKg(kettlebellKg: number | null) {
-    updatePreferences({ ...preferences, equipment: { ...preferences.equipment, kettlebellKg } });
+    return setEquipmentLoad('kettlebellKg', kettlebellKg);
   }
 
   function setEquipmentLoad(field: MoveEquipmentLoadField, value: number | null) {
-    updatePreferences({ ...preferences, equipment: { ...preferences.equipment, [field]: value } });
+    if (activeSession) return false;
+    return updatePreferences(current => ({
+      ...current, equipment: { ...current.equipment, [field]: value },
+    }));
+  }
+
+  function setBarbellSetup(barbellSetup: BarbellSetup) {
+    if (activeSession) return;
+    updatePreferences(current => ({ ...current, equipment: { ...current.equipment, barbellSetup } }));
   }
 
   function toggleEquipment(field: MoveEquipmentToggleField) {
-    updatePreferences({
-      ...preferences,
-      equipment: { ...preferences.equipment, [field]: !preferences.equipment[field] },
-    });
+    updatePreferences(current => ({
+      ...current, equipment: { ...current.equipment, [field]: !current.equipment[field] },
+    }));
   }
 
   function toggleLowImpactOnly() {
-    updatePreferences({ ...preferences, lowImpactOnly: !preferences.lowImpactOnly });
+    updatePreferences(current => ({ ...current, lowImpactOnly: !current.lowImpactOnly }));
   }
 
   function toggleFloorAllowed() {
-    updatePreferences({ ...preferences, floorAllowed: !preferences.floorAllowed });
+    updatePreferences(current => ({ ...current, floorAllowed: !current.floorAllowed }));
   }
 
   function toggleChairAvailable() {
-    updatePreferences({ ...preferences, chairAvailable: !preferences.chairAvailable });
+    updatePreferences(current => ({ ...current, chairAvailable: !current.chairAvailable }));
   }
 
   function toggleAvoidArea(area: MoveAvoidArea) {
-    const active = preferences.avoidAreas.includes(area);
-    updatePreferences({
-      ...preferences,
-      avoidAreas: active ? preferences.avoidAreas.filter((item) => item !== area) : [...preferences.avoidAreas, area],
-    });
+    updatePreferences(current => ({
+      ...current,
+      avoidAreas: current.avoidAreas.includes(area)
+        ? current.avoidAreas.filter(item => item !== area) : [...current.avoidAreas, area],
+    }));
   }
 
   function changeDuration(value: number) {
@@ -393,6 +405,10 @@ export function useMoveController() {
     const id = `${nowMs}`;
     const plannedMinutes = Math.max(30, duration);
     const selectedRoutine = routineForDuration(plannedMinutes, effectivePreferences, adaptiveIntensity, progressionContext);
+    if (selectedRoutine.unavailable) {
+      Alert.alert('Faltan ejercicios', selectedRoutine.unavailable);
+      return;
+    }
     if (!validMoveRoutineSnapshot(selectedRoutine, selectedRoutine.id)) {
       Alert.alert('No se pudo preparar la sesión', 'Revisa tus preferencias antes de iniciar otro entrenamiento.');
       return;
@@ -528,7 +544,9 @@ export function useMoveController() {
   function switchExercise() {
     if (!runtime || !activeSession || activeSession.paused || recoveryBlocked || runtime.phase !== 'exercise' || stepDefinition.mode === 'amrap') return false;
     const nowMs = Date.now();
-    const alternative = alternateExercise(currentExercise, effectivePreferences, sessionIntensity);
+    const occupied = routine.steps.map((step, index) =>
+      exerciseById(runtime.exerciseOverrides[String(index)], step.exercise).id);
+    const alternative = alternateExercise(currentExercise, effectivePreferences, sessionIntensity, occupied, stepDefinition.mode === 'set');
     // A fallback may be the current exercise. Never reset the timer for a no-op.
     if (alternative.id === currentExercise.id || exerciseById(alternative.id, currentExercise).id !== alternative.id) return false;
     const exerciseOverrides = { ...runtime.exerciseOverrides };
@@ -633,6 +651,8 @@ export function useMoveController() {
     setDumbbellsKg,
     setKettlebellKg,
     setEquipmentLoad,
+    savedNotice,
+    setBarbellSetup,
     toggleEquipment,
     toggleLowImpactOnly,
     toggleFloorAllowed,
