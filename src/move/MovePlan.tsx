@@ -494,7 +494,7 @@ export function MovePlan({ move }: { move: MoveController }) {
                     accessibilityRole="button"
                     accessibilityLabel={`Entrenar ${MOVE_MUSCLE_LABELS[group]}`}
                     style={[styles.profileChip, active && styles.profileChipActive]}
-                    onPress={() => setTargetMuscles(active ? effectivePreferences.targetMuscles.filter((value) => value !== group) : [...effectivePreferences.targetMuscles, group])}
+                    onPress={() => setTargetMuscles(group)}
                   >
                     <Text style={[styles.profileChipText, active && styles.profileChipTextActive]}>{MOVE_MUSCLE_LABELS[group]}</Text>
                   </Pressable>

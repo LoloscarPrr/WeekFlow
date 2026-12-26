@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { router } from 'expo-router';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Brand } from '@/src/components/Brand';
@@ -33,14 +33,26 @@ const PATTERNS: { value: PatternFilter; label: string }[] = [
   })),
 ];
 
+function readLibraryDay() {
+  const previous = loadMoveHistory()[0];
+  return { energy: loadDayState().energy, feedback: previous?.feedback, stopped: Boolean(previous?.endedEarly) };
+}
+
 export default function MoveLibraryScreen() {
   const insets = useSafeAreaInsets();
   const [preferences, setPreferences] = useState<MovePreferences>(() => loadMovePreferences());
   const { updatePreferences, savedNotice } = useMovePreferenceEdits(setPreferences);
-  const [intensity] = useState(() => {
-    const previous = loadMoveHistory()[0];
-    return recommendMoveIntensity(loadDayState().energy, preferences.experience, previous?.feedback, Boolean(previous?.endedEarly));
-  });
+  const [day, setDay] = useState(readLibraryDay);
+  const intensity = recommendMoveIntensity(day.energy, preferences.experience, day.feedback, day.stopped);
+  const hasOpened = useRef(false);
+  useFocusEffect(useCallback(() => {
+    // The library can remain mounted while another tab edits the profile or energy.
+    if (hasOpened.current) {
+      setPreferences(loadMovePreferences());
+      setDay(readLibraryDay());
+    }
+    hasOpened.current = true;
+  }, []));
   const [query, setQuery] = useState('');
   const [pattern, setPattern] = useState<PatternFilter>('all');
   const [compatibleOnly, setCompatibleOnly] = useState(true);

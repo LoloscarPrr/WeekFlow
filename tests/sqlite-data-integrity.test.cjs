@@ -492,14 +492,18 @@ failKey=moveKey;
 assert.throws(()=>changeKg('dumbbellsKg',4),/simulated write failure/);
 failKey=null;
 assert.equal(store.readRaw(moveKey),goodProfile,'rollback retains last confirmed preferences');
-const concurrent = editMovePreferences(current => {
-  store.write(moveKey,modernKit({barbellSetup:'loose'}));
-  return {...current,goal:'bienestar'};
-});
-assert.equal(concurrent.status,'conflict');
-assert.equal(concurrent.preferences.equipment.barbellSetup,'loose');
-assert.equal(loadMovePreferences().equipment.barbellSetup,'loose');
-assert.equal(loadMovePreferences().excludedExerciseIds.join(','),'standing-core-brace,reach');
+for (const changed of [false,true]) {
+  store.write(moveKey,JSON.parse(goodProfile));
+  const concurrent = editMovePreferences(current => {
+    store.write(moveKey,modernKit({barbellSetup:'loose'}));
+    return changed ? {...current,trainingStyle:'series'} : current;
+  });
+  assert.equal(concurrent.status,'conflict',changed ? 'changed value' : 'no-op after a concurrent edit');
+  assert.equal(concurrent.preferences.equipment.barbellSetup,'loose');
+  assert.equal(loadMovePreferences().equipment.barbellSetup,'loose');
+  assert.equal(loadMovePreferences().excludedExerciseIds.join(','),'standing-core-brace,reach');
+  assert.equal(store.readRaw(moveKey),JSON.stringify(modernKit({barbellSetup:'loose'})));
+}
 rows.clear();
 console.log('Move preferences sequential edits, persistence, write rollback and conflict checks passed.');
 const eatenAt = new Date(2026, 11, 3, 20, 0);

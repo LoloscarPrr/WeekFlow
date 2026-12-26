@@ -196,13 +196,16 @@ export function editMovePreferences(edit: (current: MovePreferences) => MovePref
   const current = normalizeMovePreferences(raw === null ? DEFAULT_MOVE_PREFERENCES : JSON.parse(raw));
   const next = normalizeMovePreferences(edit(current));
   const encoded = JSON.stringify(next);
-  if (encoded === raw) return { status: 'unchanged' as const, preferences: next };
-  const applied = sqliteStateStore.compareAndSwapRawBatch([{ key, raw }], [{ key, raw: encoded }]);
+  // Even a no-op can race another editor. Check the latest row without rewriting it.
+  const unchanged = encoded === raw;
+  const applied = unchanged || sqliteStateStore.compareAndSwapRawBatch([{ key, raw }], [{ key, raw: encoded }]);
   const saved = sqliteStateStore.readRaw(key);
   if (!applied || saved !== encoded) {
     return { status: 'conflict' as const, preferences: normalizeMovePreferences(saved === null ? null : JSON.parse(saved)) };
   }
-  return { status: 'saved' as const, preferences: next };
+  return unchanged
+    ? { status: 'unchanged' as const, preferences: next }
+    : { status: 'saved' as const, preferences: next };
 }
 
 // Brain: energía + objetivo Move se confirman o deshacen juntos; no hay

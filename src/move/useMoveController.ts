@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { Alert } from 'react-native';
 import { availableConfirmedMoveSlots, matchesPreparedMoveSlot } from '@/src/move/confirmedPlanSelection';
@@ -245,9 +245,20 @@ export function useMoveController() {
 
   const { updatePreferences, savedNotice } = useMovePreferenceEdits(setPreferences);
 
-  function setTargetMuscles(next: MoveMuscleGroup[]) {
+  // Only the first edit of a prepared workout starts from its weekly targets.
+  // Further taps must read the last saved selection, even before the next render.
+  const editedSlot = useRef<WeeklyMoveSlot | null>(null);
+  function setTargetMuscles(next: MoveMuscleGroup[] | MoveMuscleGroup) {
     if (activeSession) return;
-    if (updatePreferences(current => ({ ...current, targetMuscles: sanitizeTargetMuscles(next) }))) {
+    const planned = preparedWeekly !== editedSlot.current ? preparedWeekly?.targetMuscles : undefined;
+    const saved = updatePreferences(current => {
+      const selected = planned ?? current.targetMuscles;
+      const targets = Array.isArray(next) ? next
+        : selected.includes(next) ? selected.filter(item => item !== next) : [...selected, next];
+      return { ...current, targetMuscles: sanitizeTargetMuscles(targets) };
+    });
+    if (saved) {
+      editedSlot.current = preparedWeekly;
       setPreparedWeekly(null);
     }
   }
@@ -263,6 +274,7 @@ export function useMoveController() {
       return false;
     }
     // Legacy plans may not carry typed targets; retain existing preference.
+    editedSlot.current = null;
     setPreparedWeekly(saved);
     setDuration(saved.durationMin);
     setExtraOpen(true);
