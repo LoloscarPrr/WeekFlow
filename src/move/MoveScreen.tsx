@@ -24,6 +24,22 @@ export default function MoveScreen() {
     if (move.prepareWeeklySessionById(moveSlotId)) lastRequested.current = moveSlotId;
   }, [moveSlotId, move.activeSession]);
 
+  if (move.clockError || (move.activeSession && !move.clockReady)) return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={styles.content}>
+        <Brand />
+        <Text accessibilityRole="header" style={styles.title}>{move.clockError ? 'Reloj detenido' : 'Recuperando sesión…'}</Text>
+        {move.clockError ? (
+          <>
+            <Text style={styles.recommendCopy}>No pudimos verificar el tiempo guardado. El entrenamiento seguirá en pausa.</Text>
+            <Pressable accessibilityRole="button" style={styles.recommendUseButton} onPress={move.activateMove}>
+              <Text style={styles.recommendUseText}>Reintentar recuperación</Text>
+            </Pressable>
+          </>
+        ) : null}
+      </View>
+    </SafeAreaView>
+  );
   if (move.activeSession && move.recoveryBlocked) return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.content}>

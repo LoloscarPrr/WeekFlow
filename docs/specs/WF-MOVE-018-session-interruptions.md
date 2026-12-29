@@ -1,6 +1,6 @@
 # WF-MOVE-018 — Pausa y recuperación del entrenamiento
 
-Status: LOCKED
+Status: VERIFYING · scope locked
 
 Phase decision: NOW
 
