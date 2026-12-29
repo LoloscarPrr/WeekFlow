@@ -1,10 +1,9 @@
-# TLC Initialization Snapshot — 26 de diciembre de 2026
+# TLC Initialization Snapshot — 29 de diciembre de 2026
 
-- Proyecto LoloscarPrr/WeekFlow. main en 732b04d74d7530553c66e221d13c2b6317b9f366. Auditar el producto probado de la PR 196 (feature/wf-move-016-fuerza, 86b7e335763d9390d5be066a47e86405a1daed36, incluye la 195). La PR 193 de pausa en segundo plano sigue abierta en otra línea. No asumirla instalada.
-- WeekFlow Alpha 0.5.50. Expo SDK 57, Android com.weekflow.app. La compilación firmada de prueba 277 tiene versionCode 100277. Se mantienen versión de producto, dependencias, esquema SQLite y firma.
-- Contexto. AGENTS.md y TLC revisados. Blueprint Maestro v4 capítulos 9, 18 y 19. Consolidación de Move, experiencia de uso y fiabilidad antes de expandir módulos. La configuración y los descartes deben persistir y permitir explicar qué movimientos puede proponer el entrenador.
-- Reglas vigentes WF-UX-AUD-001/002, WF-UX-003, WF-MOVE-003/004/005/010/011/016, WF-QA-001 y WF-DATA-001B3C. La app ya permite preparar restauraciones combinadas. El estado de compilación en la PR 196 es posterior al apunte inicial de WF-MOVE-016.
-- PASS de base. Quality 580, Security baseline 93, Security triage 55 y Android 277. Nueve suites locales en Node 24 sobre generación, equipo, clásicos, rotación, planificación, progresión, selección de sesiones y Jardín.
-- FAIL de base. Exportar y volver a leer las preferencias normalizadas de 0.5.50 provoca rechazo en prepareCoreRestore, tanto en bienestar como en combinado. El perfil anterior sí pasa. El validador estricto desconoce dos campos. La biblioteca confunde nivel con falta de barra y no confirma los descartes. Los componentes que editan una copia entera pueden reponer valores viejos.
-- Límites. Se usa un checkout parcial cotejado con GitHub. Sin acceso local al teléfono. Prueba de actualización, teclado real, captura de guardado y restauración Android UNAVAILABLE. Solo datos sintéticos en ensayos de restauración.
-- Siguiente alcance WF-MOVE-017. Conservación y explicación de las preferencias de Move.
+- Repositorio LoloscarPrr/WeekFlow. Main 732b04d7, base de integración a8756898 de la PR 197, que contiene 195 y 196. La PR 193, 1df5ec38, se estudia como antecedente. Superpone cambios anteriores a la versión de fuerza.
+- WeekFlow 0.5.50, Expo 57, com.weekflow.app. Última prueba firmada comprobada 277, versionCode 100277. La numeración interna la asigna el flujo de Android. La versión 0.2.2 del README es histórica.
+- AGENTS.md, guía de trabajo y Blueprint Maestro v4.0 revisados. Consolidar el entrenador guiado, sus pausas y descansos antes de ampliar otros pilares. Rigen WF-MOVE-006, 010, 011, 012, 015, 016 y 017 junto con la auditoría de preferencias del 26 de diciembre.
+- Base PASS. Quality 582 y las dos comprobaciones de seguridad de la PR 197. Reloj, equipo y compatibilidad comprobados en Node 24. Base FAIL. El controlador sigue usando el tiempo de pared al salir sin pausar. La auditoría registra 130 s en vez de 10 s.
+- Afecta a la pantalla y al controlador de Move, los puntos de recuperación locales y el historial. Asistente comprueba si hay una sesión activa. La restauración de horarios protege ambas claves. Se mantienen esos contratos.
+- Compilación firmada de la PR 197 NOT RUN. Teléfono físico y emulador local UNAVAILABLE. Copia parcial contrastada con GitHub. El cierre del proceso sin notificación de Android solo permite recuperar el último tiempo confirmado.
+- Próximo alcance WF-MOVE-018. Detener el reloj al salir de Move y recuperar el entrenamiento en pausa. Candidato de prueba 0.5.51.
