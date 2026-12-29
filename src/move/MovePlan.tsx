@@ -381,7 +381,7 @@ export function MovePlan({ move }: { move: MoveController }) {
             {profileOpen ? (
               <>
                 <View style={styles.profilePanel}>
-                  <Text style={styles.profileSubLabel}>OBJETIVO BASE</Text>
+                  <Text style={styles.profileSubLabel}>OBJETIVO DE ENTRENAMIENTO</Text>
                   <View style={styles.profileChips}>
                     {MOVE_GOAL_OPTIONS.map((item) => {
                       const active = preferences.goal === item.value;
