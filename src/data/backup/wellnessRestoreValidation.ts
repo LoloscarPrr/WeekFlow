@@ -70,7 +70,7 @@ function habits(v: unknown): boolean {
 function movePreferences(v: unknown): boolean {
   if (!obj(v) || !fields(v,['focus','weeklyTargetSessions','preferredSessionMinutes','targetMuscles',
     'floorAllowed','chairAvailable','avoidAreas','experience','goal','weightKg','heightCm','equipment',
-    'lowImpactOnly','excludedExerciseIds','trainingStyle'])) return false;
+    'lowImpactOnly','excludedExerciseIds','trainingStyle'],['goals'])) return false;
   const e = v.equipment;
   const toggles = ['resistanceBand','bench','pullupBar','cableMachine','gymMachines','suspensionTrainer',
     'jumpRope','stepBox','foamRoller','battleRope','parallelBars'];
@@ -90,6 +90,8 @@ function movePreferences(v: unknown): boolean {
     ['floorAllowed','chairAvailable','lowImpactOnly'].every(k=>typeof v[k]==='boolean') &&
     one(v.experience,['sin_definir','principiante','intermedio','avanzado']) &&
     one(v.goal,['bienestar','fuerza','musculo','condicion','movilidad']) &&
+    (v.goals === undefined || (Array.isArray(v.goals) && v.goals.length >= 1 && v.goals.length <= 5
+      && v.goals[0] === v.goal && unique(v.goals,x=>one(x,['bienestar','fuerza','musculo','condicion','movilidad'])))) &&
     decimal(v.weightKg,1,500) && decimal(v.heightCm,50,260) &&
     fields(e,[...toggles,...loads],['barbellSetup','secondDumbbellKg']) && toggles.every(k=>typeof e[k]==='boolean') &&
     decimal(e.dumbbellsKg,0.25,200) && decimal(e.kettlebellKg,0.25,200) &&
@@ -138,3 +140,4 @@ export function validWellnessRecord(key: string, v: unknown): boolean {
     default: return false;
   }
 }
+
