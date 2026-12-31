@@ -1,18 +1,9 @@
-# TLC Initialization Snapshot — WF-UX-004 (2026-11-24)
+# TLC Initialization Snapshot — 29 de diciembre de 2026
 
-## Repository + baseline
-- Repository `LoloscarPrr/WeekFlow` main base `b806926fae7d25f2ef2225c1e03c922dae61d1c1`; branch `feature/wf-ux-004-lottie-completion-pilot`.
-- Technical version `0.5.41`, Expo SDK 57, React Native 0.86; Android package `com.weekflow.app`, permanent release signing and monotonic versionCode from existing build workflow.
-- Relevant source: Blueprint Maestro v4.0 (2026-09-30): Move feedback real and single canonical Weekly schedule; animations may only acknowledge completed user actions, not invent progress; no state duplication.
-- Repository rules: `AGENTS.md` and TLC `.agents/skills/tlc-spec-driven/SKILL.md` read in this session. Relevant specs `WF-UX-002`, `WF-UX-003`, `WF-MOVE-006`, `WF-SEC-002`.
-- User wants Lottie animation in the app, prefers real mobile results, brief feedback, minimal battery use.
-
-## Baseline checks and risks
-- Prior main Quality and Android signed build for `b806926`: **PASS**; security baseline last scan still reports 11 dependency entries; scanning != absence of vulnerabilities.
-- Current `lottie-react-native` not present in package manifest. Expo SDK 57 recommends `~7.3.8` (independently checked); native module requires an Android signed rebuild and testing.
-- Local npm install/registry is unavailable in this runtime; use GitHub Actions to regenerate exact npm lockfile. CI typecheck, regression, Android Metro/export and native release must verify.
-- Physical Redmi 12 5G (battery, reduced-motion option, upgrade in-place) cannot be tested here; mark BLOCKED.
-- Baseline version v0.5.41 remains stable and we will use v0.5.42 for any new APK. No migrations SQLite, Firebase changes, or notification changes.
-
-## Next locked spec
-`WF-UX-004 — Lottie completion microinteractions`, Phase decision NOW. Pilot in Move session-complete and Week ritual-complete, explicit event only, not resumed history, no loop, fallback/reduced-motion and all controls preserved.
+- Repositorio LoloscarPrr/WeekFlow. Main 732b04d7, base de integración a8756898 de la PR 197, que contiene 195 y 196. La PR 193, 1df5ec38, se estudia como antecedente. Superpone cambios anteriores a la versión de fuerza.
+- WeekFlow 0.5.50, Expo 57, com.weekflow.app. Última prueba firmada comprobada 277, versionCode 100277. La numeración interna la asigna el flujo de Android. La versión 0.2.2 del README es histórica.
+- AGENTS.md, guía de trabajo y Blueprint Maestro v4.0 revisados. Consolidar el entrenador guiado, sus pausas y descansos antes de ampliar otros pilares. Rigen WF-MOVE-006, 010, 011, 012, 015, 016 y 017 junto con la auditoría de preferencias del 26 de diciembre.
+- Base PASS. Quality 582 y las dos comprobaciones de seguridad de la PR 197. Reloj, equipo y compatibilidad comprobados en Node 24. Base FAIL. El controlador sigue usando el tiempo de pared al salir sin pausar. La auditoría registra 130 s en vez de 10 s.
+- Afecta a la pantalla y al controlador de Move, los puntos de recuperación locales y el historial. Asistente comprueba si hay una sesión activa. La restauración de horarios protege ambas claves. Se mantienen esos contratos.
+- Compilación firmada de la PR 197 NOT RUN. Teléfono físico y emulador local UNAVAILABLE. Copia parcial contrastada con GitHub. El cierre del proceso sin notificación de Android solo permite recuperar el último tiempo confirmado.
+- Próximo alcance WF-MOVE-018. Detener el reloj al salir de Move y recuperar el entrenamiento en pausa. Candidato de prueba 0.5.51.

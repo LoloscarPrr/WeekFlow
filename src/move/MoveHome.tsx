@@ -3,6 +3,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Brand } from '@/src/components/Brand';
 import { PillarTabs } from '@/src/components/PillarTabs';
 import { RefreshableScrollView } from '@/src/components/AppRefresh';
+import { MoveSaveNotice } from './MovePreferenceEdits';
 import { MoveFeedback } from '@/src/move/MoveFeedback';
 import { MovePlan } from '@/src/move/MovePlan';
 import { moveStyles as styles } from '@/src/move/styles';
@@ -17,7 +18,7 @@ export function MoveHome({ move }: { move: MoveController }) {
       >
         <RefreshableScrollView
           contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
+          keyboardShouldPersistTaps={move.finished ? 'handled' : 'never'}
           keyboardDismissMode="on-drag"
         >
           <Brand />
@@ -25,6 +26,7 @@ export function MoveHome({ move }: { move: MoveController }) {
           {move.finished ? <MoveFeedback move={move} /> : <MovePlan move={move} />}
         </RefreshableScrollView>
       </KeyboardAvoidingView>
+      <MoveSaveNotice visible={move.savedNotice} />
     </SafeAreaView>
   );
 }

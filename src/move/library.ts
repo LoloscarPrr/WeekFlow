@@ -3,8 +3,11 @@ import {
   MOVE_EXPERIENCE_RANK,
   MOVE_INTENSITY_RANK,
   declaredExternalLoadRatio,
+  dumbbellWeights,
+  hasDumbbellPair,
   moveEquipmentAvailable,
   moveEquipmentLabel,
+  type MoveEquipmentType,
   type MoveIntensity,
   type MovePreferences,
   type MoveResolvedTrainingStyle,
@@ -27,6 +30,11 @@ import {
   type TrainerSetTemplate,
   type TrainerSetTemplateItem,
 } from './trainerTemplates';
+
+import {
+  insufficientRoutine, isStrengthMovement, measuredInSeconds, selectStrengthExercises,
+  strengthCircuit, strengthSeries, wantsStrength,
+} from './strength';
 
 export type { MoveExercise, MovePattern, MoveImpact } from './exerciseCatalog';
 
@@ -60,6 +68,7 @@ export type MoveRoutine = {
   steps: MoveStep[];
   totalSeconds: number;
   sourceTemplate?: string;
+  unavailable?: string;
 };
 
 const FOCUS_ORDER: Record<MovePreferences['focus'], string[]> = {
@@ -107,19 +116,33 @@ function intensityCompatible(exercise: MoveExercise, intensity: MoveIntensity) {
   return MOVE_INTENSITY_RANK[intensity] >= MOVE_INTENSITY_RANK[exercise.minIntensity];
 }
 
+// A single source of truth for both the generator and the reason shown by the library.
+// Return one blocking prerequisite, without allocating translated UI text while ranking.
+export function moveExerciseBlock(
+  exercise: MoveExercise,
+  preferences: MovePreferences,
+  intensity: MoveIntensity,
+): MoveEquipmentType | 'pair' | 'independent-bar' | 'floor' | 'chair' | 'area' | 'impact' | 'experience' | 'intensity' | null {
+  const missing = exercise.equipment?.find(item => !moveEquipmentAvailable(item, preferences));
+  if (missing) return missing;
+  if (exercise.equipment?.includes('dumbbells') && !exercise.singleDumbbell && !hasDumbbellPair(preferences.equipment)) return 'pair';
+  if (preferences.equipment.barbellSetup === 'assembled'
+    && ['barbell-back-squat', 'barbell-bench-press', 'barbell-close-grip-press'].includes(exercise.id)) return 'independent-bar';
+  if (exercise.needs === 'floor' && !preferences.floorAllowed) return 'floor';
+  if (exercise.needs === 'chair' && !preferences.chairAvailable) return 'chair';
+  if (exercise.areas.some(area => preferences.avoidAreas.includes(area))) return 'area';
+  if (preferences.lowImpactOnly && exercise.impact !== 'low') return 'impact';
+  if (!experienceCompatible(exercise, preferences)) return 'experience';
+  if (!intensityCompatible(exercise, intensity)) return 'intensity';
+  return null;
+}
+
 export function moveExerciseProfileCompatible(
   exercise: MoveExercise,
   preferences: MovePreferences,
   intensity: MoveIntensity = 'moderada',
 ) {
-  if (exercise.needs === 'floor' && !preferences.floorAllowed) return false;
-  if (exercise.needs === 'chair' && !preferences.chairAvailable) return false;
-  if (exercise.areas.some((area) => preferences.avoidAreas.includes(area))) return false;
-  if (preferences.lowImpactOnly && exercise.impact !== 'low') return false;
-  if (!experienceCompatible(exercise, preferences)) return false;
-  if (!intensityCompatible(exercise, intensity)) return false;
-  if ((exercise.equipment ?? []).some((item) => !moveEquipmentAvailable(item, preferences))) return false;
-  return true;
+  return moveExerciseBlock(exercise, preferences, intensity) === null;
 }
 
 export function moveExerciseSelectionEligible(exercise: MoveExercise, preferences: MovePreferences) {
@@ -150,6 +173,9 @@ const REST_FALLBACK: MoveExercise = {
   difficulty: 1,
   impact: 'low',
 };
+
+// Only used while rendering the controller with no startable session. Never recorded as a step.
+export const IDLE_MOVE_STEP: MoveStep = { slot: 0, exercise: REST_FALLBACK, durationSec: 0, restAfterSec: 0, mode: 'timed' };
 
 function firstSafeFallback(preferences: MovePreferences, intensity: MoveIntensity) {
   for (const id of SAFE_FALLBACK_ORDER) {
@@ -281,6 +307,7 @@ export function compatibleTargetedExercises(preferences: MovePreferences, intens
       .map((id) => MOVE_EXERCISE_BY_ID[id])
       .filter((exercise): exercise is MoveExercise => Boolean(exercise))
       .filter((exercise) => moveExerciseCompatible(exercise, preferences, intensity))
+      .filter(exercise => !wantsStrength(preferences) || intensity === 'recuperacion' || isStrengthMovement(exercise))
       // Weight-based exercises still lead when strength and owned equipment match.
       .sort((left, right) => {
         if (!prefersLoads) return 0;
@@ -384,7 +411,7 @@ export function resolveMoveTrainingStyle(
   intensity: MoveIntensity,
 ): MoveResolvedTrainingStyle {
   const targetMinutes = supportedDuration(value);
-  if (intensity === 'recuperacion' || preferences.focus === 'movilidad' || preferences.goal === 'movilidad') return 'intervalos';
+  if (intensity === 'recuperacion' || preferences.focus === 'movilidad' || (preferences.goal === 'movilidad' && preferences.focus !== 'fuerza')) return 'intervalos';
   // 10-minute gentle strength is a light movement circuit, not multi-set
   // lifting that can accidentally multiply weighted repetitions.
   if (targetMinutes <= 10 && intensity === 'suave') return 'intervalos';
@@ -399,6 +426,7 @@ export function resolveMoveTrainingStyle(
   if (
     targetMinutes >= 20
     && MOVE_INTENSITY_RANK[intensity] >= MOVE_INTENSITY_RANK.moderada
+    && preferences.focus !== 'fuerza'
     && (preferences.goal === 'condicion' || preferences.focus === 'activar')
   ) return 'amrap';
 
@@ -415,8 +443,11 @@ function intervalRoutine(
   preferences: MovePreferences,
   intensity: MoveIntensity,
   progression: MoveProgressionContext,
+  movements?: MoveExercise[],
 ): MoveRoutine {
-  const proposedExercises = idsFor(preferences, STEP_COUNT[targetMinutes], intensity, progression);
+  const proposedExercises = movements
+    ? Array.from({ length: STEP_COUNT[targetMinutes] }, (_, slot) => movements[slot % movements.length])
+    : idsFor(preferences, STEP_COUNT[targetMinutes], intensity, progression);
   // At most one externally weighted *step* in a short gentle circuit.
   let loadedSteps = 0;
   const exercises = proposedExercises.map(exercise => {
@@ -747,7 +778,7 @@ function targetedAmrapRoutine(
   };
 }
 
-export function routineForDuration(
+function templateRoutineForDuration(
   value: number,
   preferences: MovePreferences = DEFAULT_MOVE_PREFERENCES,
   intensity: MoveIntensity = 'moderada',
@@ -792,13 +823,46 @@ export function routineForDuration(
   return intervalRoutine(targetMinutes, preferences, intensity, progression);
 }
 
+export function routineForDuration(
+  value: number,
+  preferences: MovePreferences = DEFAULT_MOVE_PREFERENCES,
+  intensity: MoveIntensity = 'moderada',
+  progression: MoveProgressionContext = {},
+): MoveRoutine {
+  const minutes = supportedDuration(value);
+  const style = resolveMoveTrainingStyle(minutes, preferences, intensity);
+  if (minutes >= 30 && preferences.equipment.barbellSetup === 'assembled' && !moveEquipmentAvailable('barbell', preferences)) {
+    return { id: 'move-incomplete-bar', targetMinutes: minutes, intensity, style, steps: [], totalSeconds: 0,
+      unavailable: 'Registra dos mancuernas del mismo peso y el peso total de la barra armada o cambia de montaje.' };
+  }
+  if (minutes >= 30 && intensity !== 'recuperacion' && (style === 'series' || wantsStrength(preferences))) {
+    const pool = preferences.targetMuscles.length
+      ? compatibleTargetedExercises(preferences, intensity)
+      : compatibleLibraryExercises(preferences, intensity);
+    const selected = selectStrengthExercises(pool, preferences, intensity, minutes, progression);
+    if (style === 'series') return strengthSeries(minutes, intensity, selected, progression);
+    const minimum = minutes === 30 ? 3 : minutes === 45 ? 4 : 5;
+    if (selected.length < minimum) return insufficientRoutine(minutes, intensity, style, selected.length, minimum);
+    return style === 'amrap' ? strengthCircuit(minutes, intensity, selected)
+      : intervalRoutine(minutes, preferences, intensity, progression, selected);
+  }
+  const routine = templateRoutineForDuration(value, preferences, intensity, progression);
+  if (minutes < 30) return routine;
+  const actual = routineExercises(routine).filter(exercise => exercise.id !== REST_FALLBACK.id);
+  if (actual.length < 2) return insufficientRoutine(minutes, intensity, routine.style, actual.length, 2);
+  return routine;
+}
+
 export function previewForDuration(
   value: number,
   preferences: MovePreferences = DEFAULT_MOVE_PREFERENCES,
   intensity: MoveIntensity = 'moderada',
   progression: MoveProgressionContext = {},
 ) {
-  const routine = routineForDuration(value, preferences, intensity, progression);
+  return routineExercises(routineForDuration(value, preferences, intensity, progression)).slice(0, 4);
+}
+
+export function routineExercises(routine: MoveRoutine) {
   const unique: MoveExercise[] = [];
 
   for (const step of routine.steps) {
@@ -807,7 +871,6 @@ export function previewForDuration(
       : [step.exercise];
     for (const exercise of candidates) {
       if (!unique.some((item) => item.id === exercise.id)) unique.push(exercise);
-      if (unique.length >= 4) return unique;
     }
   }
 
@@ -821,7 +884,7 @@ export function routineExercisePrescription(routine: MoveRoutine, exerciseId: st
     }
     if (step.mode === 'amrap') {
       const item = step.circuit?.find((candidate) => candidate.exercise.id === exerciseId);
-      if (item) return `${item.repsLabel} · AMRAP 5 min`;
+      if (item) return `${item.repsLabel} · AMRAP`;
     }
   }
   return null;
@@ -841,7 +904,7 @@ export function routineSummary(routine: MoveRoutine) {
   if (routine.style === 'amrap') {
     const rounds = routine.steps[0]?.roundCount ?? routine.steps.length;
     const items = routine.steps[0]?.circuit?.length ?? 0;
-    return `${rounds} ronda${rounds === 1 ? '' : 's'} · 5 min trabajo · 2 min descanso · ${items} ejercicios`;
+    return `${rounds} ronda${rounds === 1 ? '' : 's'} · hasta 5 min de trabajo · 2 min de descanso · ${items} ejercicios`;
   }
   return `${routine.targetMinutes} min por intervalos adaptativos`;
 }
@@ -854,7 +917,19 @@ export function alternateExercise(
   current: MoveExercise,
   preferences: MovePreferences,
   intensity: MoveIntensity = 'moderada',
+  occupied: readonly string[] = [],
+  strengthSet = false,
 ) {
+  if (intensity !== 'recuperacion' && (wantsStrength(preferences) || strengthSet)) {
+    const candidates = preferences.targetMuscles.length
+      ? compatibleTargetedExercises(preferences, intensity) : compatibleLibraryExercises(preferences, intensity);
+    const compatible = candidates.filter(exercise => exercise.id !== current.id && !occupied.includes(exercise.id)
+      && isStrengthMovement(exercise) && measuredInSeconds(exercise) === measuredInSeconds(current)
+      && (exercise.family === current.family || exercise.pattern === current.pattern));
+    const priority = (exercise: MoveExercise) => Number(exercise.family === current.family) * 10
+      + Number(Boolean(exercise.equipment?.length)) * 5 - Math.abs(exercise.difficulty - current.difficulty);
+    return compatible.sort((a, b) => priority(b) - priority(a))[0] ?? current;
+  }
   const sameFamily = MOVE_EXERCISE_LIBRARY
     .filter((exercise) => exercise.family === current.family && exercise.id !== current.id)
     .filter((exercise) => moveExerciseCompatible(exercise, preferences, intensity))
@@ -873,7 +948,13 @@ export function alternateExercise(
 
 export function moveExerciseEquipmentLabel(exercise: MoveExercise, preferences: MovePreferences) {
   const labels = (exercise.equipment ?? [])
-    .map((item) => moveEquipmentLabel(item, preferences))
+    .map((item) => {
+      if (item === 'dumbbells' && exercise.singleDumbbell && moveEquipmentAvailable(item, preferences)) {
+        const kg = [...new Set(dumbbellWeights(preferences.equipment))];
+        return `1 mancuerna · ${kg.join(' o ')} kg`;
+      }
+      return moveEquipmentLabel(item, preferences);
+    })
     .filter((item): item is string => Boolean(item));
   return labels.length ? labels.join(' · ') : null;
 }

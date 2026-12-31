@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
-import { router } from 'expo-router';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Brand } from '@/src/components/Brand';
 import {
   MOVE_EXERCISE_LIBRARY,
@@ -9,13 +9,19 @@ import {
   type MovePattern,
 } from '@/src/move/exerciseCatalog';
 import {
-  moveExerciseCompatible,
   moveExerciseEquipmentLabel,
   moveExerciseSelectionEligible,
 } from '@/src/move/library';
-import { MOVE_EXPERIENCE_OPTIONS, type MovePreferences } from '@/src/move/adaptation';
-import { loadMovePreferences, saveMovePreferences } from '@/src/state/persistence';
+import { isStrengthMovement, wantsStrength } from '@/src/move/strength';
+import { MOVE_EXPERIENCE_OPTIONS, MOVE_INTENSITY_LABELS, recommendMoveIntensity, type MovePreferences } from '@/src/move/adaptation';
+import { MoveSaveNotice, useMovePreferenceEdits } from '@/src/move/MovePreferenceEdits';
+import { equipmentNames, moveBlockMessage } from '@/src/move/compatibilityCopy';
+import { loadDayState, loadMoveHistory, loadMovePreferences } from '@/src/state/persistence';
 import { colors } from '@/src/theme/colors';
+
+const gearFilter = ['all', 'dumbbells', 'barbell', 'kettlebell', 'body', 'excluded'] as const;
+type Gear = typeof gearFilter[number];
+const gearLabels = { ...equipmentNames, all: 'Todo', body: 'Peso corporal', excluded: 'Descartados' };
 
 type PatternFilter = 'all' | MovePattern;
 
@@ -27,21 +33,43 @@ const PATTERNS: { value: PatternFilter; label: string }[] = [
   })),
 ];
 
+function readLibraryDay() {
+  const previous = loadMoveHistory()[0];
+  return { energy: loadDayState().energy, feedback: previous?.feedback, stopped: Boolean(previous?.endedEarly) };
+}
+
 export default function MoveLibraryScreen() {
   const insets = useSafeAreaInsets();
   const [preferences, setPreferences] = useState<MovePreferences>(() => loadMovePreferences());
+  const { updatePreferences, savedNotice } = useMovePreferenceEdits(setPreferences);
+  const [day, setDay] = useState(readLibraryDay);
+  const intensity = recommendMoveIntensity(day.energy, preferences.experience, day.feedback, day.stopped);
+  const hasOpened = useRef(false);
+  useFocusEffect(useCallback(() => {
+    // The library can remain mounted while another tab edits the profile or energy.
+    if (hasOpened.current) {
+      setPreferences(loadMovePreferences());
+      setDay(readLibraryDay());
+    }
+    hasOpened.current = true;
+  }, []));
   const [query, setQuery] = useState('');
   const [pattern, setPattern] = useState<PatternFilter>('all');
-  const [compatibleOnly, setCompatibleOnly] = useState(false);
+  const [compatibleOnly, setCompatibleOnly] = useState(true);
+  const [gear, setGear] = useState<Gear>('all');
+  const [strengthOnly, setStrengthOnly] = useState(() => wantsStrength(preferences));
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return MOVE_EXERCISE_LIBRARY
+      .filter(exercise => gear === 'all' || (gear === 'excluded' ? preferences.excludedExerciseIds.includes(exercise.id)
+        : gear === 'body' ? !exercise.equipment?.length : exercise.equipment?.includes(gear)))
+      .filter(exercise => !strengthOnly || isStrengthMovement(exercise))
       .filter((exercise) => pattern === 'all' || exercise.pattern === pattern)
       .filter((exercise) => !compatibleOnly || moveExerciseSelectionEligible(exercise, preferences))
       .filter((exercise) => {
         if (!needle) return true;
-        const equipment = (exercise.equipment ?? []).join(' ');
+        const equipment = (exercise.equipment ?? []).map(item => equipmentNames[item]).join(' ');
         return `${exercise.title} ${MOVE_PATTERN_LABELS[exercise.pattern]} ${equipment}`
           .toLowerCase()
           .includes(needle);
@@ -51,28 +79,36 @@ export default function MoveLibraryScreen() {
         if (a.difficulty !== b.difficulty) return a.difficulty - b.difficulty;
         return a.title.localeCompare(b.title);
       });
-  }, [compatibleOnly, pattern, preferences, query]);
+  }, [compatibleOnly, pattern, preferences, query, gear, strengthOnly]);
 
-  const profileCompatibleExercises = useMemo(
-    () => MOVE_EXERCISE_LIBRARY.filter((exercise) => moveExerciseSelectionEligible(exercise, preferences)),
-    [preferences],
-  );
-  const excludedCompatibleCount = profileCompatibleExercises.filter((exercise) => preferences.excludedExerciseIds.includes(exercise.id)).length;
-  const allowedCompatibleCount = profileCompatibleExercises.length - excludedCompatibleCount;
+  const counts = useMemo(() => {
+    const result = { allowed: 0, excluded: 0, locked: 0 };
+    for (const exercise of filtered) {
+      if (preferences.excludedExerciseIds.includes(exercise.id)) result.excluded++;
+      else if (!moveExerciseSelectionEligible(exercise, preferences)) result.locked++;
+      else result.allowed++;
+    }
+    return result;
+  }, [filtered, preferences]);
   const experienceLabel = MOVE_EXPERIENCE_OPTIONS.find((item) => item.value === preferences.experience)?.label ?? 'Sin definir';
 
   function setExerciseAllowed(exerciseId: string, allowed: boolean) {
-    const nextExcluded = allowed
-      ? preferences.excludedExerciseIds.filter((id) => id !== exerciseId)
-      : Array.from(new Set([...preferences.excludedExerciseIds, exerciseId]));
-    const next = { ...preferences, excludedExerciseIds: nextExcluded };
-    saveMovePreferences(next);
-    setPreferences(loadMovePreferences());
+    updatePreferences(current => ({
+      ...current,
+      excludedExerciseIds: allowed
+        ? current.excludedExerciseIds.filter(id => id !== exerciseId)
+        : [...new Set([...current.excludedExerciseIds, exerciseId])],
+    }));
   }
 
   function resetExerciseSelection() {
-    saveMovePreferences({ ...preferences, excludedExerciseIds: [] });
-    setPreferences(loadMovePreferences());
+    const discarded = new Set(preferences.excludedExerciseIds);
+    Alert.alert('¿Quitar todos tus descartes?', `Se quitarán ${discarded.size} descartes, incluidos los que ocultan los filtros. Se mantienen tus restricciones.`, [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Restablecer', onPress: () => updatePreferences(current => ({
+        ...current, excludedExerciseIds: current.excludedExerciseIds.filter(id => !discarded.has(id)),
+      })) },
+    ]);
   }
 
   return (
@@ -90,19 +126,8 @@ export default function MoveLibraryScreen() {
 
         <View style={styles.hero}>
           <Text style={styles.eyebrow}>MOVE · BIBLIOTECA</Text>
-          <Text style={styles.title}>Ejercicios que pueden crecer contigo.</Text>
-          <Text style={styles.copy}>
-            La biblioteca no separa ejercicios por género ni usa “tipos de cuerpo”.
-            Move filtra por energía, experiencia, impacto, restricciones, equipo real y dificultad previa.
-          </Text>
-        </View>
-
-        <View style={styles.learningCard}>
-          <Text style={styles.learningTitle}>Cómo aprende Move</Text>
-          <Text style={styles.learningCopy}>
-            Muy fácil → intenta subir una variante. Bien → mantiene el nivel. Difícil → baja una variante.
-            Demasiado → baja más y también reduce la dosis. Tus kilos registrados nunca aumentan solos.
-          </Text>
+          <Text style={styles.title}>Tus ejercicios</Text>
+          <Text style={styles.copy}>Toca ✓ para descartar o − para recuperar. Los cambios se guardan al instante. Los filtros solo cambian esta vista.</Text>
         </View>
 
         <TextInput
@@ -116,11 +141,27 @@ export default function MoveLibraryScreen() {
         />
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-          {PATTERNS.map((item) => {
+          {gearFilter.map(value => (
+            <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: value === gear }}
+              style={[styles.chip, gear === value && styles.chipActive]} onPress={() => {
+                setGear(value);
+                if (value === 'excluded') { setStrengthOnly(false); setCompatibleOnly(false); setPattern('all'); setQuery(''); }
+              }}>
+              <Text style={[styles.chipText, gear === value && styles.chipTextActive]}>{gearLabels[value]}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: strengthOnly }}
+            style={[styles.chip, strengthOnly && styles.chipActive]} onPress={() => { setPattern('all'); setStrengthOnly(value => !value); }}>
+            <Text style={[styles.chipText, strengthOnly && styles.chipTextActive]}>{strengthOnly ? '✓ ' : ''}Solo fuerza</Text>
+          </Pressable>
+          {PATTERNS.filter(item => !strengthOnly || (item.value !== 'mobility' && item.value !== 'conditioning')).map((item) => {
             const active = pattern === item.value;
             return (
               <Pressable
-                key={item.value}
+                key={item.value} accessibilityRole="radio" accessibilityState={{ checked: active }}
                 style={[styles.chip, active && styles.chipActive]}
                 onPress={() => setPattern(item.value)}
               >
@@ -131,38 +172,46 @@ export default function MoveLibraryScreen() {
         </ScrollView>
 
         <Pressable
+          accessibilityRole="checkbox" accessibilityState={{ checked: compatibleOnly }}
           style={[styles.compatible, compatibleOnly && styles.compatibleActive]}
           onPress={() => setCompatibleOnly((value) => !value)}
         >
           <Text style={styles.compatibleIcon}>{compatibleOnly ? '✓' : '○'}</Text>
           <View style={{ flex: 1 }}>
             <Text style={styles.compatibleTitle}>Solo compatibles con mi perfil actual</Text>
-            <Text style={styles.compatibleCopy}>Usa tu nivel, restricciones y equipo registrado. La intensidad del día se aplica después.</Text>
+            <Text style={styles.compatibleCopy}>Filtra por nivel, equipo y restricciones. Intensidad de hoy · {MOVE_INTENSITY_LABELS[intensity]}</Text>
           </View>
         </Pressable>
 
         <View style={styles.selectionSummary}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.selectionTitle}>Tu nivel: {experienceLabel}</Text>
-            <Text style={styles.selectionCopy}>{allowedCompatibleCount} permitidos · {excludedCompatibleCount} excluidos por ti</Text>
+            <Text style={styles.selectionTitle}>Tu nivel · {experienceLabel}</Text>
+            <Text style={styles.selectionCopy}>En esta vista · {counts.allowed} permitidos · {counts.excluded} descartados · {counts.locked} bloqueados</Text>
           </View>
           {preferences.excludedExerciseIds.length > 0 ? (
-            <Pressable style={styles.resetButton} onPress={resetExerciseSelection}>
-              <Text style={styles.resetText}>Restablecer</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Restablecer todos mis descartes" style={styles.resetButton} onPress={resetExerciseSelection}>
+              <Text style={styles.resetText}>Restablecer todo</Text>
             </Pressable>
           ) : null}
         </View>
 
+        {preferences.experience === 'sin_definir' ? (
+          <Text style={styles.compatibleCopy}>Para registrar tu nivel, vuelve a Move y abre Ajustar entrenamiento → Perfil → Editar.</Text>
+        ) : null}
         <Text style={styles.count}>{filtered.length} ejercicios visibles</Text>
 
+        {!filtered.length ? <Text style={styles.copy}>Sin coincidencias. Revisa los filtros o desactiva «Solo compatibles» para ver los requisitos.</Text> : null}
         <View style={styles.list}>
           {filtered.map((exercise) => {
             const profileCompatible = moveExerciseSelectionEligible(exercise, preferences);
             const excludedByUser = preferences.excludedExerciseIds.includes(exercise.id);
-            const compatible = moveExerciseCompatible(exercise, preferences, 'moderada');
+            const compatible = profileCompatible && !excludedByUser;
+            const reason = moveBlockMessage(exercise, preferences, intensity);
+            // Removing a discard never overrides a profile block.
+            const locked = !profileCompatible && !excludedByUser;
             const equipment = moveExerciseEquipmentLabel(exercise, preferences);
-            const statusLabel = !profileCompatible ? 'No compatible' : excludedByUser ? 'Excluido por ti' : 'Permitido';
-            const statusSymbol = !profileCompatible ? '🔒' : excludedByUser ? '—' : '✓';
+            const statusLabel = excludedByUser ? 'Descartado por ti' : locked ? 'No compatible' : 'Permitido por tu perfil';
+            const statusSymbol = excludedByUser ? '−' : locked ? '🔒' : '✓';
             return (
               <View key={exercise.id} style={[styles.card, excludedByUser && styles.cardExcluded]}>
                 <View style={styles.cardHead}>
@@ -175,13 +224,14 @@ export default function MoveLibraryScreen() {
                   </View>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={profileCompatible ? `${statusLabel}. Toca para ${excludedByUser ? 'permitir' : 'excluir'} ${exercise.title}` : `${exercise.title}: no compatible con el perfil actual`}
-                    disabled={!profileCompatible}
+                    accessibilityLabel={locked ? `${exercise.title}. ${reason}` : `${statusLabel}. Toca para ${excludedByUser ? 'quitar el descarte de' : 'descartar'} ${exercise.title}`}
+                    accessibilityState={{ disabled: locked }}
+                    disabled={locked}
                     style={[
                       styles.statusButton,
                       compatible && styles.statusButtonAllowed,
                       excludedByUser && styles.statusButtonExcluded,
-                      !profileCompatible && styles.statusButtonLocked,
+                      locked && styles.statusButtonLocked,
                     ]}
                     onPress={() => setExerciseAllowed(exercise.id, excludedByUser)}
                   >
@@ -197,13 +247,9 @@ export default function MoveLibraryScreen() {
                   compatible && styles.selectionStateAllowed,
                   excludedByUser && styles.selectionStateExcluded,
                 ]}>{statusLabel}</Text>
-                {(exercise.equipment?.length ?? 0) > 0 ? (
-                  <Text style={styles.equipment}>
-                    {equipment ?? `Requiere: ${exercise.equipment?.join(' · ')}`}
-                  </Text>
-                ) : (
-                  <Text style={styles.equipment}>Peso corporal / sin equipo externo</Text>
-                )}
+                {reason ? <Text style={styles.reason}>{reason}</Text> : null}
+                {equipment ? <Text style={styles.equipment}>{equipment}</Text> :
+                  !exercise.equipment?.length ? <Text style={styles.equipment}>Peso corporal</Text> : null}
                 <Text style={styles.cue}>{exercise.cue}</Text>
                 <Text style={styles.easier}>Más fácil: {exercise.easier}</Text>
               </View>
@@ -211,6 +257,7 @@ export default function MoveLibraryScreen() {
           })}
         </View>
       </ScrollView>
+      <MoveSaveNotice visible={savedNotice} />
     </SafeAreaView>
   );
 }
@@ -225,11 +272,8 @@ const styles = StyleSheet.create({
   eyebrow: { color: '#76AFFF', fontWeight: '900', letterSpacing: 3, fontSize: 12 },
   title: { color: colors.text, fontWeight: '900', fontSize: 29, lineHeight: 35, marginTop: 7 },
   copy: { color: colors.muted, fontSize: 13, lineHeight: 20, marginTop: 8 },
-  learningCard: { marginTop: 16, borderRadius: 18, borderWidth: 1, borderColor: '#2D6298', backgroundColor: '#0D2948', padding: 14 },
-  learningTitle: { color: '#8FC2FF', fontWeight: '900', fontSize: 13 },
-  learningCopy: { color: '#BDD1E8', fontSize: 11, lineHeight: 17, marginTop: 4 },
   search: { marginTop: 16, minHeight: 50, borderRadius: 15, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, color: colors.text, paddingHorizontal: 14, fontSize: 14 },
-  chips: { gap: 8, paddingVertical: 12 },
+  chips: { gap: 8, paddingVertical: 6 },
   chip: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 11, borderRadius: 12, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface2 },
   chipActive: { borderColor: '#397EC4', backgroundColor: '#163B68' },
   chipText: { color: colors.muted, fontSize: 11, fontWeight: '900' },
@@ -238,7 +282,7 @@ const styles = StyleSheet.create({
   compatibleActive: { borderColor: '#397EC4', backgroundColor: '#102B4B' },
   compatibleIcon: { color: '#78B7FF', fontSize: 18, fontWeight: '900' },
   compatibleTitle: { color: colors.text, fontSize: 12, fontWeight: '900' },
-  compatibleCopy: { color: colors.muted, fontSize: 10, lineHeight: 15, marginTop: 2 },
+  compatibleCopy: { color: '#A7BCD6', fontSize: 12, lineHeight: 17, marginTop: 2 },
   selectionSummary: { marginTop: 14, minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 16, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface, padding: 12 },
   selectionTitle: { color: colors.text, fontSize: 12, fontWeight: '900' },
   selectionCopy: { color: colors.muted, fontSize: 10, lineHeight: 15, marginTop: 2 },
@@ -252,14 +296,15 @@ const styles = StyleSheet.create({
   icon: { fontSize: 24, width: 32 },
   exerciseTitle: { color: colors.text, fontSize: 14, fontWeight: '900' },
   meta: { color: '#7990AE', fontSize: 9, fontWeight: '800', marginTop: 3, lineHeight: 13 },
-  statusButton: { width: 46, height: 46, borderRadius: 14, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center' },
+  statusButton: { width: 48, height: 48, borderRadius: 14, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center' },
   statusButtonAllowed: { borderColor: '#37796D', backgroundColor: '#103A35' },
   statusButtonExcluded: { borderColor: '#725D66', backgroundColor: '#241A22' },
   statusButtonLocked: { opacity: 0.55 },
   statusSymbol: { color: '#71829B', fontWeight: '900', fontSize: 18 },
   statusSymbolAllowed: { color: '#8FE0CD' },
   statusSymbolExcluded: { color: '#D8AEBE' },
-  selectionState: { alignSelf: 'flex-start', color: '#71829B', fontSize: 9, fontWeight: '900', marginTop: 8 },
+  reason: { color: '#EBC889', fontSize: 12, lineHeight: 18, marginTop: 5 },
+  selectionState: { alignSelf: 'flex-start', color: '#B8C8DF', fontSize: 11, fontWeight: '900', marginTop: 8 },
   selectionStateAllowed: { color: '#8FCFBE' },
   selectionStateExcluded: { color: '#C697A9' },
   equipment: { alignSelf: 'flex-start', color: '#8BC1FF', backgroundColor: '#102B4B', borderRadius: 8, paddingHorizontal: 7, paddingVertical: 4, fontSize: 9, fontWeight: '900', marginTop: 10 },

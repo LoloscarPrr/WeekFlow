@@ -4,7 +4,16 @@ const path = require('node:path');
 
 const source = fs.readFileSync(path.join(__dirname, '../src/move/useMoveController.ts'), 'utf8');
 assert.ok(source.includes('nextMoveClockDelayMs('), 'controller must use elapsed-second-aligned clock');
-assert.ok(source.includes('setTimeout(() => setClockMs(Date.now()), delayMs)'), 'timer uses absolute Date.now');
+assert.match(source, /setTimeout\(\(\) => \{\s*if \(!canControl\(\).*?return;\s*const now = Date.now\(\);/);
+assert.ok(source.includes('setClockMs(now);'), 'timer uses the foreground wall clock');
+assert.match(source, /token === liveToken.current && AppState.currentState === 'active'/);
+for (const event of ['change','blur','focus']) assert.ok(source.includes("AppState.addEventListener('" + event + "'"));
+for (const listener of ['state','blur','focus']) assert.ok(source.includes(listener + '.remove()'));
+assert.match(source, /if \(!canControl\(\)\) return;\s*if \(runtime.phase === 'exercise' && stepDefinition.mode === 'set'\) return;/);
+assert.match(source, /pauseStoredMove\(observed.current\)/);
+const screen = fs.readFileSync(path.join(__dirname, '../src/move/MoveScreen.tsx'), 'utf8');
+assert.match(screen, /onPress=\{move.activateMove\}/);
+assert.ok(screen.indexOf('!move.clockReady') < screen.indexOf('<MovePlayer'));
 assert.ok(source.includes('clearTimeout(timer)'), 'pending timeout is cancelled on pause/unmount/phase change');
 assert.ok(source.includes('clockMs]'), 'clock update re-arms next one-second tick');
 assert.doesNotMatch(source, /setInterval\(\(\) => setClockMs\(Date\.now\(\)\), 500\)/, '500ms polling must not return');

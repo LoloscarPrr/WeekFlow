@@ -12,7 +12,12 @@ export type MoveTrainingStyle = 'auto' | 'intervalos' | 'series' | 'amrap';
 export type MoveResolvedTrainingStyle = Exclude<MoveTrainingStyle, 'auto'>;
 export type MoveEquipmentType = 'dumbbells' | 'kettlebell' | 'band' | 'barbell' | 'bench' | 'pullupBar' | 'cable' | 'machine' | 'suspension' | 'medicineBall' | 'jumpRope' | 'stepBox' | 'foamRoller' | 'weightedVest' | 'battleRope' | 'parallelBars';
 
+export type BarbellSetup = 'independent' | 'loose' | 'assembled';
+
 export type MoveEquipment = {
+  // Missing on old profiles, which recorded a single weight per dumbbell.
+  secondDumbbellKg?: number | null;
+  barbellSetup?: BarbellSetup;
   dumbbellsKg: number | null;
   kettlebellKg: number | null;
   resistanceBand: boolean;
@@ -31,7 +36,7 @@ export type MoveEquipment = {
   parallelBars: boolean;
 };
 
-export type MoveEquipmentLoadField = 'dumbbellsKg' | 'kettlebellKg' | 'barbellKg' | 'medicineBallKg' | 'weightedVestKg';
+export type MoveEquipmentLoadField = 'dumbbellsKg' | 'secondDumbbellKg' | 'kettlebellKg' | 'barbellKg' | 'medicineBallKg' | 'weightedVestKg';
 export type MoveEquipmentToggleField =
   | 'resistanceBand'
   | 'bench'
@@ -208,12 +213,24 @@ export function recommendMoveIntensity(
   return intensity;
 }
 
+export function dumbbellWeights(equipment: MoveEquipment): number[] {
+  const second = equipment.secondDumbbellKg === undefined ? equipment.dumbbellsKg : equipment.secondDumbbellKg;
+  return [equipment.dumbbellsKg, second].filter((kg): kg is number => typeof kg === 'number' && Number.isFinite(kg) && kg > 0);
+}
+
+export function hasDumbbellPair(equipment: MoveEquipment) {
+  const kg = dumbbellWeights(equipment);
+  return kg.length === 2 && kg[0] === kg[1];
+}
+
 export function moveEquipmentAvailable(type: MoveEquipmentType, preferences: MovePreferences) {
   const equipment = preferences.equipment;
-  if (type === 'dumbbells') return typeof equipment.dumbbellsKg === 'number' && equipment.dumbbellsKg > 0;
+  if (type === 'dumbbells') return equipment.barbellSetup !== 'assembled' && dumbbellWeights(equipment).length > 0;
   if (type === 'kettlebell') return typeof equipment.kettlebellKg === 'number' && equipment.kettlebellKg > 0;
   if (type === 'band') return equipment.resistanceBand;
-  if (type === 'barbell') return typeof equipment.barbellKg === 'number' && equipment.barbellKg > 0;
+  if (type === 'barbell') return equipment.barbellSetup !== 'loose'
+    && (equipment.barbellSetup !== 'assembled' || hasDumbbellPair(equipment))
+    && typeof equipment.barbellKg === 'number' && equipment.barbellKg > 0;
   if (type === 'bench') return equipment.bench;
   if (type === 'pullupBar') return equipment.pullupBar;
   if (type === 'cable') return equipment.cableMachine;
@@ -230,10 +247,14 @@ export function moveEquipmentAvailable(type: MoveEquipmentType, preferences: Mov
 
 export function moveEquipmentLabel(type: MoveEquipmentType, preferences: MovePreferences) {
   const equipment = preferences.equipment;
-  if (type === 'dumbbells' && moveEquipmentAvailable(type, preferences)) return `Mancuernas · ${equipment.dumbbellsKg} kg c/u`;
+  if (type === 'dumbbells' && moveEquipmentAvailable(type, preferences)) {
+    const kg = dumbbellWeights(equipment);
+    if (kg.length === 1) return `Mancuerna · ${kg[0]} kg`;
+    return hasDumbbellPair(equipment) ? `Mancuernas · 2 × ${kg[0]} kg` : `Mancuernas · ${kg.join(' y ')} kg`;
+  }
   if (type === 'kettlebell' && moveEquipmentAvailable(type, preferences)) return `Kettlebell · ${equipment.kettlebellKg} kg`;
   if (type === 'band' && moveEquipmentAvailable(type, preferences)) return 'Banda de resistencia';
-  if (type === 'barbell' && moveEquipmentAvailable(type, preferences)) return `Barra · ${equipment.barbellKg} kg cargados`;
+  if (type === 'barbell' && moveEquipmentAvailable(type, preferences)) return `${equipment.barbellSetup === 'assembled' ? 'Barra armada' : 'Barra'} · ${equipment.barbellKg} kg`;
   if (type === 'bench' && moveEquipmentAvailable(type, preferences)) return 'Banco';
   if (type === 'pullupBar' && moveEquipmentAvailable(type, preferences)) return 'Barra de dominadas';
   if (type === 'cable' && moveEquipmentAvailable(type, preferences)) return 'Polea / cable';
@@ -257,8 +278,9 @@ export function moveEquipmentLabel(type: MoveEquipmentType, preferences: MovePre
 export function declaredExternalLoadRatio(preferences: MovePreferences) {
   if (!preferences.weightKg || preferences.weightKg <= 0) return null;
   const loads: number[] = [];
-  if (moveEquipmentAvailable('dumbbells', preferences) && preferences.equipment.dumbbellsKg) {
-    loads.push(preferences.equipment.dumbbellsKg * 2);
+  if (moveEquipmentAvailable('dumbbells', preferences)) {
+    const kg = dumbbellWeights(preferences.equipment);
+    loads.push(hasDumbbellPair(preferences.equipment) ? kg[0] * 2 : Math.max(...kg));
   }
   if (moveEquipmentAvailable('kettlebell', preferences) && preferences.equipment.kettlebellKg) loads.push(preferences.equipment.kettlebellKg);
   if (moveEquipmentAvailable('barbell', preferences) && preferences.equipment.barbellKg) loads.push(preferences.equipment.barbellKg);
@@ -322,6 +344,11 @@ export function sanitizeMovePreferences(value: unknown): MovePreferences {
     heightCm: normalizedNumber(candidate.heightCm, 50, 260),
     equipment: {
       dumbbellsKg: normalizedNumber(equipment.dumbbellsKg, 0.25, 200),
+      secondDumbbellKg: normalizedNumber(
+        equipment.secondDumbbellKg === undefined ? equipment.dumbbellsKg : equipment.secondDumbbellKg, 0.25, 200,
+      ),
+      barbellSetup: equipment.barbellSetup === 'assembled' || equipment.barbellSetup === 'loose'
+        ? equipment.barbellSetup : 'independent',
       kettlebellKg: normalizedNumber(equipment.kettlebellKg, 0.25, 200),
       resistanceBand: Boolean(equipment.resistanceBand),
       barbellKg: normalizedNumber(equipment.barbellKg, 1, 500),

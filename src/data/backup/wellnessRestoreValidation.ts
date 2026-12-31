@@ -75,6 +75,14 @@ function movePreferences(v: unknown): boolean {
   const toggles = ['resistanceBand','bench','pullupBar','cableMachine','gymMachines','suspensionTrainer',
     'jumpRope','stepBox','foamRoller','battleRope','parallelBars'];
   const loads = ['dumbbellsKg','kettlebellKg','barbellKg','medicineBallKg','weightedVestKg'];
+  // A pre-0.5.50 record uses one weight per unit. Current saves always
+  // include both new fields, even for an empty slot or an unfinished rig.
+  if (!obj(e)) return false;
+  const hasSetup = Object.prototype.hasOwnProperty.call(e,'barbellSetup');
+  const hasSecond = Object.prototype.hasOwnProperty.call(e,'secondDumbbellKg');
+  if (hasSetup !== hasSecond) return false;
+  if (hasSetup && (!one(e.barbellSetup,['independent','loose','assembled']) ||
+      !decimal(e.secondDumbbellKg,0.25,200))) return false;
   return one(v.focus,['equilibrado','activar','fuerza','movilidad']) &&
     integer(v.weeklyTargetSessions,0,5) && one(v.preferredSessionMinutes,[30,45,60]) &&
     unique(v.targetMuscles,x=>one(x,MOVE_MUSCLE_GROUPS)) &&
@@ -83,7 +91,7 @@ function movePreferences(v: unknown): boolean {
     one(v.experience,['sin_definir','principiante','intermedio','avanzado']) &&
     one(v.goal,['bienestar','fuerza','musculo','condicion','movilidad']) &&
     decimal(v.weightKg,1,500) && decimal(v.heightCm,50,260) &&
-    obj(e) && fields(e,[...toggles,...loads]) && toggles.every(k=>typeof e[k]==='boolean') &&
+    fields(e,[...toggles,...loads],['barbellSetup','secondDumbbellKg']) && toggles.every(k=>typeof e[k]==='boolean') &&
     decimal(e.dumbbellsKg,0.25,200) && decimal(e.kettlebellKg,0.25,200) &&
     decimal(e.barbellKg,1,500) && decimal(e.medicineBallKg,0.25,100) && decimal(e.weightedVestKg,0.25,100) &&
     unique(v.excludedExerciseIds,x=>text(x,150)) && one(v.trainingStyle,['auto',...styles]);

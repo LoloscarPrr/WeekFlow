@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { availableConfirmedMoveSlots, matchesPreparedMoveSlot } from '@/src/move/confirmedPlanSelection';
 import {
   discardMoveCheckpoint,
@@ -12,7 +12,6 @@ import {
   loadWeekState,
   localDateKey,
   saveMoveCheckpoint,
-  saveMovePreferences,
   saveMoveSession,
   shiftForDate,
   type ActiveMoveSession,
@@ -22,7 +21,7 @@ import {
   moveRecommendationCopy,
   recommendMoveIntensity,
   recommendMoveMinutes,
-  sanitizeMovePreferences,
+  type BarbellSetup,
   type MoveAvoidArea,
   type MoveExperience,
   type MoveFocus,
@@ -32,8 +31,9 @@ import {
   type MoveEquipmentToggleField,
   type MoveTrainingStyle,
 } from '@/src/move/adaptation';
-import { alternateExercise, compatibleTargetedExercises, exerciseById, previewForDuration, routineForDuration } from '@/src/move/library';
+import { alternateExercise, compatibleTargetedExercises, exerciseById, IDLE_MOVE_STEP, routineExercises, routineForDuration } from '@/src/move/library';
 import { sanitizeTargetMuscles, type MoveMuscleGroup } from '@/src/move/muscles';
+import { useMovePreferenceEdits } from './MovePreferenceEdits';
 import { nextMoveClockDelayMs } from '@/src/move/clock';
 import { loadConfirmedWeeklyPlan } from '@/src/brain/weeklyPlanPersistence';
 import type { WeeklyMoveSlot } from '@/src/brain/weeklyPlanner';
@@ -42,6 +42,7 @@ import {
   loadMoveRuntime,
   loadMoveFeedbackNote,
   phaseElapsedMs,
+  pauseMoveForInterruption,
   validMoveRoutineSnapshot,
   saveMoveFeedbackNote,
   type MoveRuntime,
@@ -81,7 +82,24 @@ export function moveRecordDuration(record: MoveSessionRecord) {
 }
 
 function resetPhase(runtime: MoveRuntime, phase: MoveRuntime['phase'], nowMs: number): MoveRuntime {
-  return { ...runtime, phase, phaseStartedAt: new Date(nowMs).toISOString(), phasePausedAt: null, phasePausedTotalMs: 0 };
+  const stamp = new Date(nowMs).toISOString();
+  return { ...runtime, phase, phaseStartedAt: stamp, lastCheckpointAt: stamp, phasePausedAt: null, phasePausedTotalMs: 0 };
+}
+
+const PROGRESS_INTERVAL_MS = 10_000;
+type Observation = { id: string; at: number };
+
+// Read the latest committed step, even when a blur follows a tap before React renders.
+function pauseStoredMove(observation: Observation | null) {
+  const active = loadActiveMoveSession();
+  if (!active) return;
+  const saved = loadMoveRuntime(active.id);
+  if (!saved?.routineSnapshot) return; // The existing incomplete-session screen handles this case.
+  const observed = observation?.id === active.id ? observation.at : undefined;
+  const paused = pauseMoveForInterruption(active, saved, Date.now(), observed);
+  if (!paused || (paused.session !== active && !saveMoveCheckpoint(paused.session, paused.runtime))) {
+    throw new Error('Cannot verify the Move pause');
+  }
 }
 
 export function useMoveController() {
@@ -176,16 +194,13 @@ export function useMoveController() {
     () => savedRoutine ?? routineForDuration(sessionDuration, routinePreferences, sessionIntensity, progressionContext),
     [savedRoutine, progressionContext, routinePreferences, sessionDuration, sessionIntensity],
   );
-  const preview = useMemo(
-    () => previewForDuration(duration, effectivePreferences, adaptiveIntensity, progressionContext),
-    [adaptiveIntensity, duration, effectivePreferences, progressionContext],
-  );
+  const preview = useMemo(() => routineExercises(routine), [routine]);
   const doneToday = useMemo(
     () => Boolean(lastRecord && localDateKey(new Date(lastRecord.finishedAt)) === localDay),
     [lastRecord, localDay],
   );
   const currentStepIndex = Math.max(0, Math.min(savedRoutine ? activeSession?.step ?? 0 : 0, routine.steps.length - 1));
-  const stepDefinition = routine.steps[currentStepIndex];
+  const stepDefinition = routine.steps[currentStepIndex] ?? IDLE_MOVE_STEP;
   const currentExercise = exerciseById(runtime?.exerciseOverrides[String(currentStepIndex)], stepDefinition.exercise);
 
   const refreshMove = useCallback(() => {
@@ -219,21 +234,96 @@ export function useMoveController() {
     setClockMs(Date.now());
   }, []);
 
-  useFocusEffect(useCallback(() => { refreshMove(); }, [refreshMove]));
+  // Each foreground visit gets a distinct token. A queued timeout or press from
+  // before a rapid background/active pair must not run after recovery.
+  const focused = useRef(false);
+  const liveToken = useRef<symbol | null>(null);
+  const [token, setToken] = useState<symbol | null>(null);
+  const [clockError, setClockError] = useState(false);
+  const observed = useRef<Observation | null>(null);
+  const nextSave = useRef(0);
+  const canControl = useCallback(() =>
+    token !== null && token === liveToken.current && AppState.currentState === 'active', [token]);
 
+  const stopClock = useCallback(() => {
+    liveToken.current = null;
+    setToken(null);
+    try {
+      pauseStoredMove(observed.current);
+      observed.current = null;
+    } catch {
+      // Keep the observation for retry. Never advance from a failed write.
+      setClockError(true);
+    }
+  }, []);
 
+  const activateMove = useCallback(() => {
+    if (!focused.current || liveToken.current || AppState.currentState !== 'active') return;
+    try {
+      pauseStoredMove(observed.current);
+      observed.current = null;
+      refreshMove();
+      setClockError(false);
+      liveToken.current = Symbol();
+      setToken(liveToken.current);
+    } catch {
+      setClockError(true);
+    }
+  }, [refreshMove]);
+
+  useFocusEffect(useCallback(() => {
+    focused.current = true;
+    const suspend = () => {
+      if (!liveToken.current) return;
+      const last = observed.current;
+      const now = Date.now();
+      // A delayed notification after JS was suspended cannot prove time spent away.
+      if (last && now - last.at <= 1500) last.at = now;
+      stopClock();
+    };
+    const state = AppState.addEventListener('change', value => {
+      if (value === 'active') activateMove();
+      else suspend();
+    });
+    // Android can lose window focus before it reports a background transition.
+    const blur = AppState.addEventListener('blur', () => {
+      if (observed.current) suspend();
+    });
+    const focus = AppState.addEventListener('focus', activateMove);
+    activateMove();
+    return () => {
+      focused.current = false;
+      state.remove();
+      blur.remove();
+      focus.remove();
+      suspend();
+    };
+  }, [activateMove, stopClock]));
 
   useEffect(() => {
     if (!activeSession || activeSession.paused || !runtime) return;
     if (recoveryBlocked) return;
-    const delayMs = nextMoveClockDelayMs(
-      runtime.phaseStartedAt,
-      runtime.phasePausedTotalMs,
-      Date.now(),
-    );
-    const timer = setTimeout(() => setClockMs(Date.now()), delayMs);
+    if (!canControl()) return;
+    const delayMs = nextMoveClockDelayMs(runtime.phaseStartedAt, runtime.phasePausedTotalMs, Date.now());
+    const timer = setTimeout(() => {
+      if (!canControl() || observed.current?.id !== activeSession.id) return;
+      const now = Date.now();
+      observed.current.at = now;
+      if (now >= nextSave.current) {
+        try {
+          const checkpoint = { ...runtime, lastCheckpointAt: new Date(now).toISOString() };
+          if (!saveMoveCheckpoint(activeSession, checkpoint)) throw new Error('Stale Move session');
+          nextSave.current = now + PROGRESS_INTERVAL_MS;
+        } catch {
+          stopClock();
+          setClockError(true);
+          return;
+        }
+      }
+      setClockMs(now);
+    }, delayMs);
     return () => clearTimeout(timer);
-  }, [activeSession, runtime, recoveryBlocked, clockMs]);
+  }, [activeSession, runtime, recoveryBlocked, canControl, stopClock, clockMs]);
 
   const phaseTotalSeconds = runtime?.phase === 'rest' ? stepDefinition.restAfterSec : stepDefinition.durationSec;
   const phaseElapsedSeconds = runtime ? Math.floor(phaseElapsedMs(runtime, clockMs) / 1000) : 0;
@@ -246,17 +336,24 @@ export function useMoveController() {
       ? Math.min(100, Math.round((sessionElapsedSeconds / routine.totalSeconds) * 100))
       : 0;
 
-  function updatePreferences(next: MovePreferences) {
-    const sanitized = sanitizeMovePreferences(next);
-    saveMovePreferences(sanitized);
-    setPreferences(sanitized);
-  }
+  const { updatePreferences, savedNotice } = useMovePreferenceEdits(setPreferences);
 
-  function setTargetMuscles(next: MoveMuscleGroup[]) {
-    // Cambiar el objetivo durante una sesión alteraría los pasos del reproductor.
+  // Only the first edit of a prepared workout starts from its weekly targets.
+  // Further taps must read the last saved selection, even before the next render.
+  const editedSlot = useRef<WeeklyMoveSlot | null>(null);
+  function setTargetMuscles(next: MoveMuscleGroup[] | MoveMuscleGroup) {
     if (activeSession) return;
-    setPreparedWeekly(null);
-    updatePreferences({ ...preferences, targetMuscles: sanitizeTargetMuscles(next) });
+    const planned = preparedWeekly !== editedSlot.current ? preparedWeekly?.targetMuscles : undefined;
+    const saved = updatePreferences(current => {
+      const selected = planned ?? current.targetMuscles;
+      const targets = Array.isArray(next) ? next
+        : selected.includes(next) ? selected.filter(item => item !== next) : [...selected, next];
+      return { ...current, targetMuscles: sanitizeTargetMuscles(targets) };
+    });
+    if (saved) {
+      editedSlot.current = preparedWeekly;
+      setPreparedWeekly(null);
+    }
   }
 
   function prepareWeeklySession(slot: WeeklyMoveSlot) {
@@ -270,6 +367,7 @@ export function useMoveController() {
       return false;
     }
     // Legacy plans may not carry typed targets; retain existing preference.
+    editedSlot.current = null;
     setPreparedWeekly(saved);
     setDuration(saved.durationMin);
     setExtraOpen(true);
@@ -284,75 +382,82 @@ export function useMoveController() {
 
   function setWeeklyTargetSessions(value: number) {
     if (activeSession || !Number.isInteger(value) || value < 0 || value > 5) return;
-    updatePreferences({ ...preferences, weeklyTargetSessions: value });
+    updatePreferences(current => ({ ...current, weeklyTargetSessions: value }));
   }
 
   function setPreferredSessionMinutes(value: 30 | 45 | 60) {
     if (activeSession) return;
-    updatePreferences({ ...preferences, preferredSessionMinutes: value });
+    updatePreferences(current => ({ ...current, preferredSessionMinutes: value }));
   }
 
   function setFocus(focus: MoveFocus) {
-    updatePreferences({ ...preferences, focus });
+    updatePreferences(current => ({ ...current, focus }));
   }
 
   function setExperience(experience: MoveExperience) {
-    updatePreferences({ ...preferences, experience });
+    updatePreferences(current => ({ ...current, experience }));
   }
 
   function setGoal(goal: MoveGoal) {
-    updatePreferences({ ...preferences, goal });
+    updatePreferences(current => ({ ...current, goal }));
   }
 
   function setTrainingStyle(trainingStyle: MoveTrainingStyle) {
-    updatePreferences({ ...preferences, trainingStyle });
+    updatePreferences(current => ({ ...current, trainingStyle }));
   }
 
   function setWeightKg(weightKg: number | null) {
-    updatePreferences({ ...preferences, weightKg });
+    return updatePreferences(current => ({ ...current, weightKg }));
   }
 
   function setHeightCm(heightCm: number | null) {
-    updatePreferences({ ...preferences, heightCm });
+    return updatePreferences(current => ({ ...current, heightCm }));
   }
 
   function setDumbbellsKg(dumbbellsKg: number | null) {
-    updatePreferences({ ...preferences, equipment: { ...preferences.equipment, dumbbellsKg } });
+    return setEquipmentLoad('dumbbellsKg', dumbbellsKg);
   }
 
   function setKettlebellKg(kettlebellKg: number | null) {
-    updatePreferences({ ...preferences, equipment: { ...preferences.equipment, kettlebellKg } });
+    return setEquipmentLoad('kettlebellKg', kettlebellKg);
   }
 
   function setEquipmentLoad(field: MoveEquipmentLoadField, value: number | null) {
-    updatePreferences({ ...preferences, equipment: { ...preferences.equipment, [field]: value } });
+    if (activeSession) return false;
+    return updatePreferences(current => ({
+      ...current, equipment: { ...current.equipment, [field]: value },
+    }));
+  }
+
+  function setBarbellSetup(barbellSetup: BarbellSetup) {
+    if (activeSession) return;
+    updatePreferences(current => ({ ...current, equipment: { ...current.equipment, barbellSetup } }));
   }
 
   function toggleEquipment(field: MoveEquipmentToggleField) {
-    updatePreferences({
-      ...preferences,
-      equipment: { ...preferences.equipment, [field]: !preferences.equipment[field] },
-    });
+    updatePreferences(current => ({
+      ...current, equipment: { ...current.equipment, [field]: !current.equipment[field] },
+    }));
   }
 
   function toggleLowImpactOnly() {
-    updatePreferences({ ...preferences, lowImpactOnly: !preferences.lowImpactOnly });
+    updatePreferences(current => ({ ...current, lowImpactOnly: !current.lowImpactOnly }));
   }
 
   function toggleFloorAllowed() {
-    updatePreferences({ ...preferences, floorAllowed: !preferences.floorAllowed });
+    updatePreferences(current => ({ ...current, floorAllowed: !current.floorAllowed }));
   }
 
   function toggleChairAvailable() {
-    updatePreferences({ ...preferences, chairAvailable: !preferences.chairAvailable });
+    updatePreferences(current => ({ ...current, chairAvailable: !current.chairAvailable }));
   }
 
   function toggleAvoidArea(area: MoveAvoidArea) {
-    const active = preferences.avoidAreas.includes(area);
-    updatePreferences({
-      ...preferences,
-      avoidAreas: active ? preferences.avoidAreas.filter((item) => item !== area) : [...preferences.avoidAreas, area],
-    });
+    updatePreferences(current => ({
+      ...current,
+      avoidAreas: current.avoidAreas.includes(area)
+        ? current.avoidAreas.filter(item => item !== area) : [...current.avoidAreas, area],
+    }));
   }
 
   function changeDuration(value: number) {
@@ -367,7 +472,12 @@ export function useMoveController() {
 
   function persistCheckpoint(session: ActiveMoveSession, nextRuntime: MoveRuntime, starting = false) {
     try {
-      if (saveMoveCheckpoint(session, nextRuntime, starting)) return true;
+      if (saveMoveCheckpoint(session, nextRuntime, starting)) {
+        const at = Date.parse(nextRuntime.lastCheckpointAt ?? nextRuntime.phaseStartedAt);
+        observed.current = session.paused ? null : { id: session.id, at };
+        nextSave.current = at + PROGRESS_INTERVAL_MS;
+        return true;
+      }
       refreshMove();
       return false;
     } catch {
@@ -377,6 +487,7 @@ export function useMoveController() {
   }
 
   function startSession() {
+    if (!canControl()) return;
     if (activeSession || loadActiveMoveSession()) return;
     if (preparedWeekly) {
       const currentSlots = readConfirmedMoveSlots();
@@ -393,6 +504,10 @@ export function useMoveController() {
     const id = `${nowMs}`;
     const plannedMinutes = Math.max(30, duration);
     const selectedRoutine = routineForDuration(plannedMinutes, effectivePreferences, adaptiveIntensity, progressionContext);
+    if (selectedRoutine.unavailable) {
+      Alert.alert('Faltan ejercicios', selectedRoutine.unavailable);
+      return;
+    }
     if (!validMoveRoutineSnapshot(selectedRoutine, selectedRoutine.id)) {
       Alert.alert('No se pudo preparar la sesión', 'Revisa tus preferencias antes de iniciar otro entrenamiento.');
       return;
@@ -426,6 +541,7 @@ export function useMoveController() {
   }
 
   function finishSession(forceComplete = false) {
+    if (!canControl()) return;
     if (!activeSession || recoveryBlocked) return;
     const nowMs = Date.now();
     const actualSeconds = Math.max(0, Math.round(elapsedMs(activeSession, nowMs) / 1000));
@@ -460,6 +576,7 @@ export function useMoveController() {
       Alert.alert('No se pudo guardar la sesión', 'Tu entrenamiento sigue activo. Intenta finalizarlo nuevamente.');
       return;
     }
+    observed.current = null;
     setLastRecord(record);
     setActiveSession(null);
     setRuntime(null);
@@ -473,6 +590,7 @@ export function useMoveController() {
   }
 
   function advanceToNextExercise() {
+    if (!canControl()) return;
     if (!activeSession || activeSession.paused || !runtime || recoveryBlocked) return;
     if (currentStepIndex >= routine.steps.length - 1) { finishSession(true); return; }
     const nowMs = Date.now();
@@ -485,6 +603,7 @@ export function useMoveController() {
   }
 
   function completeCurrentExercise() {
+    if (!canControl()) return;
     if (!activeSession || activeSession.paused || !runtime || recoveryBlocked || runtime.phase !== 'exercise') return;
     if (currentStepIndex >= routine.steps.length - 1) { finishSession(true); return; }
     if (stepDefinition.restAfterSec > 0) {
@@ -500,11 +619,13 @@ export function useMoveController() {
 
   useEffect(() => {
     if (!activeSession || !runtime || activeSession.paused || recoveryBlocked || phaseRemainingSeconds > 0) return;
+    if (!canControl()) return;
     if (runtime.phase === 'exercise' && stepDefinition.mode === 'set') return;
     if (runtime.phase === 'rest') advanceToNextExercise(); else completeCurrentExercise();
-  }, [activeSession, currentStepIndex, phaseRemainingSeconds, runtime, recoveryBlocked, stepDefinition.mode, stepDefinition.restAfterSec]);
+  }, [activeSession, currentStepIndex, phaseRemainingSeconds, runtime, recoveryBlocked, canControl, stepDefinition.mode, stepDefinition.restAfterSec]);
 
   function togglePause() {
+    if (!canControl()) return;
     if (!activeSession || !runtime || recoveryBlocked) return;
     const nowMs = Date.now();
     let nextSession: ActiveMoveSession;
@@ -513,11 +634,11 @@ export function useMoveController() {
       const pausedAtMs = activeSession.pausedAt ? Date.parse(activeSession.pausedAt) : nowMs;
       const phasePausedAtMs = runtime.phasePausedAt ? Date.parse(runtime.phasePausedAt) : nowMs;
       nextSession = { ...activeSession, paused: false, pausedAt: null, pausedTotalMs: activeSession.pausedTotalMs + Math.max(0, nowMs - pausedAtMs) };
-      nextRuntime = { ...runtime, phasePausedAt: null, phasePausedTotalMs: runtime.phasePausedTotalMs + Math.max(0, nowMs - phasePausedAtMs) };
+      nextRuntime = { ...runtime, lastCheckpointAt: new Date(nowMs).toISOString(), phasePausedAt: null, phasePausedTotalMs: runtime.phasePausedTotalMs + Math.max(0, nowMs - phasePausedAtMs) };
     } else {
       const stamp = new Date(nowMs).toISOString();
       nextSession = { ...activeSession, paused: true, pausedAt: stamp };
-      nextRuntime = { ...runtime, phasePausedAt: stamp };
+      nextRuntime = { ...runtime, lastCheckpointAt: stamp, phasePausedAt: stamp };
     }
     if (!persistCheckpoint(nextSession, nextRuntime)) return;
     setActiveSession(nextSession);
@@ -526,9 +647,12 @@ export function useMoveController() {
   }
 
   function switchExercise() {
+    if (!canControl()) return false;
     if (!runtime || !activeSession || activeSession.paused || recoveryBlocked || runtime.phase !== 'exercise' || stepDefinition.mode === 'amrap') return false;
     const nowMs = Date.now();
-    const alternative = alternateExercise(currentExercise, effectivePreferences, sessionIntensity);
+    const occupied = routine.steps.map((step, index) =>
+      exerciseById(runtime.exerciseOverrides[String(index)], step.exercise).id);
+    const alternative = alternateExercise(currentExercise, effectivePreferences, sessionIntensity, occupied, stepDefinition.mode === 'set');
     // A fallback may be the current exercise. Never reset the timer for a no-op.
     if (alternative.id === currentExercise.id || exerciseById(alternative.id, currentExercise).id !== alternative.id) return false;
     const exerciseOverrides = { ...runtime.exerciseOverrides };
@@ -550,6 +674,7 @@ export function useMoveController() {
   }
 
   function discardUnrecoverableSession() {
+    if (!canControl()) return;
     if (!activeSession || !recoveryBlocked) return;
     try {
       if (discardMoveCheckpoint(activeSession.id)) refreshMove();
@@ -600,6 +725,9 @@ export function useMoveController() {
     activeSession,
     runtime,
     recoveryBlocked,
+    clockReady: token !== null,
+    clockError,
+    activateMove,
     discardUnrecoverableSession,
     duration,
     setDuration: changeDuration,
@@ -633,6 +761,8 @@ export function useMoveController() {
     setDumbbellsKg,
     setKettlebellKg,
     setEquipmentLoad,
+    savedNotice,
+    setBarbellSetup,
     toggleEquipment,
     toggleLowImpactOnly,
     toggleFloorAllowed,
