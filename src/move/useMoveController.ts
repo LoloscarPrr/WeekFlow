@@ -19,6 +19,8 @@ import {
 } from '@/src/state/persistence';
 import {
   moveRecommendationCopy,
+  moveGoalForDay,
+  toggleMoveGoal,
   recommendMoveIntensity,
   recommendMoveMinutes,
   type BarbellSetup,
@@ -33,6 +35,8 @@ import {
 } from '@/src/move/adaptation';
 import { alternateExercise, compatibleTargetedExercises, exerciseById, IDLE_MOVE_STEP, routineExercises, routineForDuration } from '@/src/move/library';
 import { sanitizeTargetMuscles, type MoveMuscleGroup } from '@/src/move/muscles';
+import { sqliteStateStore } from '@/src/data/local/sqlite/SQLiteStateStore';
+import { applyMoveDraft, editMoveRoutine, nextMoveDraftEdit, type MoveDraft } from './quickEdit';
 import { useMovePreferenceEdits } from './MovePreferenceEdits';
 import { nextMoveClockDelayMs } from '@/src/move/clock';
 import { loadConfirmedWeeklyPlan } from '@/src/brain/weeklyPlanPersistence';
@@ -86,6 +90,11 @@ function resetPhase(runtime: MoveRuntime, phase: MoveRuntime['phase'], nowMs: nu
   return { ...runtime, phase, phaseStartedAt: stamp, lastCheckpointAt: stamp, phasePausedAt: null, phasePausedTotalMs: 0 };
 }
 
+const MOVE_DRAFT_KEY = 'move-routine-draft-v1';
+function readMoveDraft(): MoveDraft | null {
+  try { return sqliteStateStore.read<MoveDraft>(MOVE_DRAFT_KEY); }
+  catch { return null; }
+}
 const PROGRESS_INTERVAL_MS = 10_000;
 type Observation = { id: string; at: number };
 
@@ -137,6 +146,7 @@ export function useMoveController() {
     setFeedbackNote(saved);
     setNoteSaved(false);
   }, [finished, lastRecord?.id]);
+  const [draft, setDraft] = useState<MoveDraft | null>(readMoveDraft);
   const [extraOpen, setExtraOpen] = useState(false);
   const [preparedWeekly, setPreparedWeekly] = useState<WeeklyMoveSlot | null>(null);
   // A snapshot is refreshed on screen focus; never query SQLite while rendering MovePlan.
@@ -159,12 +169,15 @@ export function useMoveController() {
     [dayState.energy, lastRecord?.endedEarly, lastRecord?.feedback, preferences.experience],
   );
   const sessionIntensity = activeSession?.intensity ?? adaptiveIntensity;
+  const dailyGoal = moveGoalForDay(preferences, localDay);
   const effectivePreferences = useMemo(
     () => ({
       ...preferences,
+      goal: dailyGoal,
+      goals: undefined,
       targetMuscles: activeSession?.targetMuscles ?? preparedWeekly?.targetMuscles ?? preferences.targetMuscles,
     }),
-    [preferences, activeSession?.targetMuscles, preparedWeekly?.targetMuscles],
+    [preferences, dailyGoal, activeSession?.targetMuscles, preparedWeekly?.targetMuscles],
   );
   const progressionContext = useMemo(() => ({
     lastFeedback: lastRecord?.feedback,
@@ -190,10 +203,17 @@ export function useMoveController() {
     && Number.isInteger(activeSession.step) && activeSession.step >= 0 && activeSession.step < activeSession.totalSteps
     ? runtime.routineSnapshot : null;
   const recoveryBlocked = Boolean(activeSession && !savedRoutine);
-  const routine = useMemo(
+  const baseRoutine = useMemo(
     () => savedRoutine ?? routineForDuration(sessionDuration, routinePreferences, sessionIntensity, progressionContext),
     [savedRoutine, progressionContext, routinePreferences, sessionDuration, sessionIntensity],
   );
+  const draftContext = useMemo(() => JSON.stringify([localDay, preferences, preparedWeekly?.id ?? null,
+    sessionDuration, sessionIntensity, progressionContext, baseRoutine.id]),
+    [localDay, preferences, preparedWeekly?.id, sessionDuration, sessionIntensity, progressionContext, baseRoutine.id]);
+  const routine = useMemo(() => activeSession ? baseRoutine
+    : applyMoveDraft(baseRoutine, routinePreferences, draftContext, draft),
+    [activeSession, baseRoutine, routinePreferences, draftContext, draft]);
+  const draftEdited = !activeSession && routine !== baseRoutine;
   const preview = useMemo(() => routineExercises(routine), [routine]);
   const doneToday = useMemo(
     () => Boolean(lastRecord && localDateKey(new Date(lastRecord.finishedAt)) === localDay),
@@ -212,6 +232,7 @@ export function useMoveController() {
     setDayState(nextDay);
     setWeekState(nextWeek);
     setPreferences(loadMovePreferences());
+    setDraft(readMoveDraft());
     const currentSlots = readConfirmedMoveSlots();
     setConfirmedMoveSlots(currentSlots);
     // Returning from Brain may have replaced the selected workout: never keep its stale target.
@@ -399,7 +420,7 @@ export function useMoveController() {
   }
 
   function setGoal(goal: MoveGoal) {
-    updatePreferences(current => ({ ...current, goal }));
+    if (!activeSession) updatePreferences(current => toggleMoveGoal(current, goal));
   }
 
   function setTrainingStyle(trainingStyle: MoveTrainingStyle) {
@@ -486,6 +507,42 @@ export function useMoveController() {
     }
   }
 
+  function editPreview(id: string, remove = false) {
+    if (!canControl() || activeSession || loadActiveMoveSession()) return;
+    try {
+      const raw = sqliteStateStore.readRaw(MOVE_DRAFT_KEY);
+      const previous = raw === null ? null : JSON.parse(raw) as MoveDraft | null;
+      const current = applyMoveDraft(baseRoutine, routinePreferences, draftContext, previous);
+      const edit = remove ? { id, replacement: null } : nextMoveDraftEdit(current, routinePreferences, id);
+      if (!edit || !editMoveRoutine(current, routinePreferences, edit)) {
+        Alert.alert(remove ? 'No se puede quitar' : 'Sin otra variante',
+          remove ? 'Conserva al menos dos ejercicios diferentes en la sesión.' : 'No hay otra variante compatible con tu equipo, nivel y restricciones.');
+        return;
+      }
+      const edits = current !== baseRoutine && previous ? previous.edits : [];
+      if (edits.length >= 500) { Alert.alert('Restablece la rutina para seguir editando'); return; }
+      const next = { context: draftContext, edits: [...edits, edit] };
+      const encoded = JSON.stringify(next);
+      if (!sqliteStateStore.compareAndSwapRawBatch([{ key: MOVE_DRAFT_KEY, raw }], [{ key: MOVE_DRAFT_KEY, raw: encoded }])
+        || sqliteStateStore.readRaw(MOVE_DRAFT_KEY) !== encoded) throw new Error();
+      setDraft(next);
+    } catch {
+      Alert.alert('No se pudo guardar la rutina', 'Se conserva la última edición confirmada. Vuelve a abrir Move e intenta nuevamente.');
+    }
+  }
+
+  function resetPreview() {
+    if (!canControl() || activeSession || loadActiveMoveSession()) return;
+    try {
+      const raw = sqliteStateStore.readRaw(MOVE_DRAFT_KEY);
+      if (!sqliteStateStore.compareAndSwapRawBatch([{ key: MOVE_DRAFT_KEY, raw }], [{ key: MOVE_DRAFT_KEY, raw: null }])
+        || sqliteStateStore.readRaw(MOVE_DRAFT_KEY) !== null) throw new Error();
+      setDraft(null);
+    } catch {
+      Alert.alert('No se pudo restablecer la rutina', 'Intenta nuevamente.');
+    }
+  }
+
   function startSession() {
     if (!canControl()) return;
     if (activeSession || loadActiveMoveSession()) return;
@@ -503,7 +560,8 @@ export function useMoveController() {
     const nowMs = Date.now();
     const id = `${nowMs}`;
     const plannedMinutes = Math.max(30, duration);
-    const selectedRoutine = routineForDuration(plannedMinutes, effectivePreferences, adaptiveIntensity, progressionContext);
+    // Start the exact preview, including persisted edits.
+    const selectedRoutine = routine;
     if (selectedRoutine.unavailable) {
       Alert.alert('Faltan ejercicios', selectedRoutine.unavailable);
       return;
@@ -530,6 +588,8 @@ export function useMoveController() {
     if (!persistCheckpoint(next, nextRuntime, true)) return;
     setActiveSession(next);
     setPreparedWeekly(null);
+    setDraft(null);
+    try { sqliteStateStore.write(MOVE_DRAFT_KEY, null); } catch { /* The saved session remains authoritative. */ }
     setRuntime(nextRuntime);
     setFinished(false);
     setCelebratingSessionId(null);
@@ -755,6 +815,7 @@ export function useMoveController() {
     setPreferredSessionMinutes,
     setExperience,
     setGoal,
+    dailyGoal,
     setTrainingStyle,
     setWeightKg,
     setHeightCm,
@@ -777,6 +838,9 @@ export function useMoveController() {
     sessionDuration,
     routine,
     preview,
+    draftEdited,
+    editPreview,
+    resetPreview,
     doneToday,
     currentStepIndex,
     stepDefinition,
@@ -799,3 +863,4 @@ export function useMoveController() {
 }
 
 export type MoveController = ReturnType<typeof useMoveController>;
+

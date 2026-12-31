@@ -10,6 +10,7 @@ import {
   MOVE_EXPERIENCE_OPTIONS,
   MOVE_FOCUS_OPTIONS,
   MOVE_GOAL_OPTIONS,
+  selectedMoveGoals,
   MOVE_INTENSITY_LABELS,
   parseMoveOptionalNumber,
   hasDumbbellPair,
@@ -148,6 +149,7 @@ export function MovePlan({ move }: { move: MoveController }) {
     setTargetMuscles,
     setExperience,
     setGoal,
+    dailyGoal,
     setTrainingStyle,
     setWeightKg,
     setHeightCm,
@@ -162,12 +164,16 @@ export function MovePlan({ move }: { move: MoveController }) {
     adaptiveIntensity,
     useRecommendation,
     preview,
+    draftEdited,
+    editPreview,
+    resetPreview,
     routine,
     doneToday,
     startSession,
   } = move;
 
-  const goalLabel = optionLabel(MOVE_GOAL_OPTIONS, preferences.goal);
+  const goals = selectedMoveGoals(preferences);
+  const goalLabel = goals.map(goal => optionLabel(MOVE_GOAL_OPTIONS, goal)).join(' + ');
   const experienceLabel = optionLabel(MOVE_EXPERIENCE_OPTIONS, preferences.experience);
   const setup = preferences.equipment.barbellSetup ?? 'independent';
   const connected = setup !== 'independent';
@@ -346,10 +352,21 @@ export function MovePlan({ move }: { move: MoveController }) {
                             <Text style={styles.prescriptionBadge}>{routineExercisePrescription(routine, exercise.id)}</Text>
                           ) : null}
                           <Text style={styles.libraryCopy}>{exercise.cue}</Text>
+                          <View style={[styles.profileChips, { marginTop: 8 }]}>
+                            <Pressable accessibilityRole="button" accessibilityLabel={`Cambiar ${exercise.title}`} style={styles.profileChip} onPress={() => editPreview(exercise.id)}>
+                              <Text style={styles.profileChipText}>Cambiar</Text>
+                            </Pressable>
+                            <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${exercise.title}`} style={styles.profileChip} onPress={() => editPreview(exercise.id, true)}>
+                              <Text style={styles.profileChipText}>Quitar</Text>
+                            </Pressable>
+                          </View>
                         </View>
                       </View>
                     );
                   })}
+                  {draftEdited ? <Pressable accessibilityRole="button" style={styles.profileChip} onPress={resetPreview}>
+                    <Text style={styles.profileChipText}>Restablecer rutina original</Text>
+                  </Pressable> : null}
                   <Text style={styles.libraryNote}>{routineStyleLabel(routine.style)} · {routineSummary(routine)}</Text>
                 </View>
                 ) : null}
@@ -381,12 +398,14 @@ export function MovePlan({ move }: { move: MoveController }) {
             {profileOpen ? (
               <>
                 <View style={styles.profilePanel}>
-                  <Text style={styles.profileSubLabel}>OBJETIVO DE ENTRENAMIENTO</Text>
+                  <Text style={styles.profileSubLabel}>OBJETIVOS DE ENTRENAMIENTO</Text>
+                  <Text style={styles.libraryCopy}>Elige uno o más. Si eliges varios, se alternan por día.</Text>
+                  {goals.length > 1 ? <Text style={styles.libraryCopy}>Hoy: {optionLabel(MOVE_GOAL_OPTIONS, dailyGoal)}</Text> : null}
                   <View style={styles.profileChips}>
                     {MOVE_GOAL_OPTIONS.map((item) => {
-                      const active = preferences.goal === item.value;
+                      const active = goals.includes(item.value);
                       return (
-                        <Pressable key={item.value} style={[styles.profileChip, active && styles.profileChipActive]} onPress={() => setGoal(item.value)}>
+                        <Pressable key={item.value} accessibilityRole="checkbox" accessibilityState={{ checked: active }} style={[styles.profileChip, active && styles.profileChipActive]} onPress={() => setGoal(item.value)}>
                           <Text style={[styles.profileChipText, active && styles.profileChipTextActive]}>{item.label}</Text>
                         </Pressable>
                       );
@@ -539,3 +558,4 @@ export function MovePlan({ move }: { move: MoveController }) {
     </>
   );
 }
+

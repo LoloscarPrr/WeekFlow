@@ -296,7 +296,7 @@ const moveArchive = value => format.createLocalBackup([{key:moveKey,value}],now)
 for (const scope of ['wellness','combined']) {
   for (const value of [legacyKit, adaptation.sanitizeMovePreferences({}), modernKit(),
       modernKit({barbellSetup:'loose',secondDumbbellKg:6.25}),
-      modernKit({barbellSetup:'independent',secondDumbbellKg:null}),modernKit({barbellKg:null})]) {
+      modernKit({barbellSetup:'independent',secondDumbbellKg:null}),modernKit({barbellKg:null}), {...modernKit(),goal:'fuerza',goals:['fuerza','condicion']}]) {
     rows.clear();
     store.write(moveKey,legacyKit);
     const before = store.readRaw(moveKey);
@@ -315,6 +315,9 @@ for (const scope of ['wellness','combined']) {
     assert.throws(()=>prepareCoreRestore(moveArchive(invalidKit),scope,store,now),/not eligible/);
     assert.equal(store.readRaw(moveKey),JSON.stringify(legacyKit));
     assert.equal(store.readRaw(RESTORE_CHECKPOINT_KEY),null);
+  }
+  for (const goals of [[], ['condicion'], ['fuerza','fuerza'], ['fuerza','bad']]) {
+    assert.throws(()=>prepareCoreRestore(moveArchive({...modernKit(),goal:'fuerza',goals}),scope,store,now),/not eligible/);
   }
   const incomplete = modernKit();
   delete incomplete.equipment.secondDumbbellKg;
@@ -653,3 +656,4 @@ assert.equal(foodPersistence.discardMoveCheckpoint('legacy-session'),true);
 assert.equal(foodPersistence.loadActiveMoveSession(),null);
 assert.equal(store.read('move-runtime-v1'),null);
 assert.equal(rows.get('move-history'),legacyHistory,'discard never fabricates or deletes previous training records');
+

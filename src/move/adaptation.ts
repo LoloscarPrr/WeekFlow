@@ -61,6 +61,7 @@ export type MovePreferences = {
   avoidAreas: MoveAvoidArea[];
   experience: MoveExperience;
   goal: MoveGoal;
+  goals?: MoveGoal[]; // Optional for legacy profiles; goal remains the first selection.
   weightKg: number | null;
   heightCm: number | null;
   equipment: MoveEquipment;
@@ -308,6 +309,27 @@ export function moveRecommendationCopy(
   return `Día libre: tienes más margen, pero la duración sigue siendo una propuesta. Intensidad ${intensity} · enfoque ${preferences.focus}.`;
 }
 
+/** Legacy profiles contain only goal. A stale array must not override an explicit legacy goal edit. */
+export function selectedMoveGoals(preferences: Pick<MovePreferences, 'goal' | 'goals'>): MoveGoal[] {
+  const primary = MOVE_GOALS.has(preferences.goal) ? preferences.goal : 'bienestar';
+  const goals = Array.isArray(preferences.goals)
+    ? [...new Set(preferences.goals.filter(goal => MOVE_GOALS.has(goal)))] : [];
+  return goals[0] === primary ? goals : [primary];
+}
+
+export function toggleMoveGoal(preferences: MovePreferences, goal: MoveGoal): MovePreferences {
+  const current = selectedMoveGoals(preferences);
+  const next = current.includes(goal) ? current.filter(item => item !== goal) : [...current, goal];
+  return next.length ? { ...preferences, goal: next[0], goals: next } : preferences;
+}
+
+/** Calendar-day rotation is stable across closing/reopening Move. */
+export function moveGoalForDay(preferences: MovePreferences, localDay: string): MoveGoal {
+  const goals = selectedMoveGoals(preferences);
+  const day = Math.floor(Date.parse(localDay + 'T00:00:00Z') / 86400000);
+  return Number.isFinite(day) ? goals[((day % goals.length) + goals.length) % goals.length] : goals[0];
+}
+
 export function sanitizeMovePreferences(value: unknown): MovePreferences {
   if (!value || typeof value !== 'object') return DEFAULT_MOVE_PREFERENCES;
   const candidate = value as Partial<MovePreferences> & { equipment?: Partial<MoveEquipment> };
@@ -323,6 +345,7 @@ export function sanitizeMovePreferences(value: unknown): MovePreferences {
   const goal = MOVE_GOALS.has(candidate.goal as MoveGoal)
     ? candidate.goal as MoveGoal
     : 'bienestar';
+  const goals = selectedMoveGoals({ goal, goals: candidate.goals });
   const equipment: Partial<MoveEquipment> = candidate.equipment && typeof candidate.equipment === 'object'
     ? candidate.equipment as Partial<MoveEquipment>
     : {};
@@ -340,6 +363,7 @@ export function sanitizeMovePreferences(value: unknown): MovePreferences {
     avoidAreas: Array.from(new Set(avoidAreas)),
     experience,
     goal,
+    ...(goals.length > 1 ? { goals } : {}),
     weightKg: normalizedNumber(candidate.weightKg, 1, 500),
     heightCm: normalizedNumber(candidate.heightCm, 50, 260),
     equipment: {
@@ -384,3 +408,4 @@ export function parseMoveOptionalNumber(text: string, min: number, max: number):
   if (!Number.isFinite(value) || value < min || value > max) return { ok: false };
   return { ok: true, value: Math.round(value * 100) / 100 };
 }
+

@@ -2,6 +2,8 @@ name: Build WeekFlow Native Android
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: ["main"]
   push:
     branches: ["main"]
     paths:
@@ -22,6 +24,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -360,6 +363,21 @@ jobs:
           cp "$AAB" "output/WeekFlow-Alpha-v${VERSION}-Play.aab"
           ls -lh output/
 
+      - name: Verify release APK signature
+        shell: bash
+        env:
+          WEEKFLOW_KEYSTORE_PASSWORD: ${{ secrets.WEEKFLOW_KEYSTORE_PASSWORD }}
+          WEEKFLOW_KEY_ALIAS: ${{ secrets.WEEKFLOW_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          APK="output/WeekFlow-Alpha-v${{ steps.version.outputs.version }}-Standalone.apk"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          ACTUAL="$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          EXPECTED="$(keytool -exportcert -keystore android/app/weekflow-release.jks -storepass "$WEEKFLOW_KEYSTORE_PASSWORD" -alias "$WEEKFLOW_KEY_ALIAS" | sha256sum | cut -d' ' -f1)"
+          test -n "$ACTUAL" && test "$ACTUAL" = "$EXPECTED"
+          echo "APK certificate SHA-256: $ACTUAL"
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -377,7 +395,7 @@ jobs:
           retention-days: 3
 
       - name: Publish Android outputs to GitHub Releases
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -395,3 +413,4 @@ jobs:
               --title "WeekFlow Alpha v${VERSION}" \
               --notes "Build Android automático de WeekFlow Alpha v${VERSION}: APK independiente + AAB para Google Play. Compilado y validado por GitHub Actions."
           fi
+

@@ -906,7 +906,7 @@ export function routineSummary(routine: MoveRoutine) {
     const items = routine.steps[0]?.circuit?.length ?? 0;
     return `${rounds} ronda${rounds === 1 ? '' : 's'} · hasta 5 min de trabajo · 2 min de descanso · ${items} ejercicios`;
   }
-  return `${routine.targetMinutes} min por intervalos adaptativos`;
+  return `${Math.round(routine.totalSeconds / 60)} min por intervalos adaptativos`;
 }
 
 export function exerciseById(id: string | undefined, fallback: MoveExercise) {
@@ -971,3 +971,4 @@ export function compatibleLibraryExercises(
 ) {
   return MOVE_EXERCISE_LIBRARY.filter((exercise) => moveExerciseCompatible(exercise, preferences, intensity));
 }
+
